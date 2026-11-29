@@ -260,7 +260,8 @@ scans_monitor <- function(
     briefing <- monitor_generate_takeaways(
       snapshot = snapshot,
       client = client,
-      prompt = prompt %||% scans_chat_prompts()[["Top takeaways"]]
+      prompt = prompt %||% scans_chat_prompts()[["Top takeaways"]],
+      app_url = app_url
     )
     takeaways <- briefing$text
     takeaways_error <- briefing$error
@@ -1166,7 +1167,10 @@ monitor_evaluate_alerts <- function(report, changes, thresholds) {
       delta <- row$delta_share[[1L]]
       if (
         is.na(delta) ||
-          row$current_assessed[[1L]] < thresholds$min_trajectories
+          is.na(row$current_assessed[[1L]]) ||
+          is.na(row$previous_assessed[[1L]]) ||
+          row$current_assessed[[1L]] < thresholds$min_trajectories ||
+          row$previous_assessed[[1L]] < thresholds$min_trajectories
       ) {
         next
       }
@@ -1226,7 +1230,12 @@ monitor_overall_status <- function(alerts, headline, thresholds) {
   "ok"
 }
 
-monitor_generate_takeaways <- function(snapshot, client, prompt) {
+monitor_generate_takeaways <- function(
+  snapshot,
+  client,
+  prompt,
+  app_url = NULL
+) {
   tryCatch(
     {
       ellmer_check_installed(version = "0.5.0")
@@ -1239,7 +1248,10 @@ monitor_generate_takeaways <- function(snapshot, client, prompt) {
         scans_chat_prompt(context, allow_update = FALSE, allow_explain = TRUE),
         sep = "\n\n"
       ))
-      chat$set_tools(scans_tools_build(context))
+      chat$set_tools(scans_tools_build(
+        context,
+        on_evidence = monitor_evidence_linker(snapshot, app_url)
+      ))
       text <- chat$chat(prompt, echo = "none")
       list(text = as.character(text), error = NULL)
     },
@@ -1247,6 +1259,33 @@ monitor_generate_takeaways <- function(snapshot, client, prompt) {
       list(text = NULL, error = conditionMessage(cnd))
     }
   )
+}
+
+monitor_evidence_linker <- function(snapshot, app_url) {
+  if (!scans_app_has_string(app_url)) {
+    return(NULL)
+  }
+  app_name <- snapshot$manifest$application
+  if (!scans_app_has_string(app_name)) {
+    app_name <- "Trajectories"
+  }
+  open_link <- scans_app_link(app_url, app_name, scope = NULL)
+  function(refs) {
+    lapply(refs, function(ref) {
+      if (scans_app_has_string(ref$trajectory_id)) {
+        url <- open_link(ref$trajectory_id)
+        if (scans_app_has_string(ref$event_id)) {
+          url <- paste0(
+            url,
+            "?event=",
+            utils::URLencode(ref$event_id, reserved = TRUE, repeated = TRUE)
+          )
+        }
+        ref$url <- url
+      }
+      ref
+    })
+  }
 }
 
 monitor_write_outputs <- function(result, output_dir) {

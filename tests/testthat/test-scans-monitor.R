@@ -240,3 +240,75 @@ test_that("scans_monitor_connect gives colliding application slugs distinct outp
     "Support-assistant"
   )
 })
+
+test_that("scans_monitor skips pattern regression alerts when baseline lacks min_trajectories", {
+  clean <- trajectory_fixture("simple_exchange")
+  current <- scans_support_bundle()
+  baseline <- scans_monitor(
+    clean,
+    application = "Support assistant",
+    thresholds = scans_monitor_thresholds(min_trajectories = 1L)
+  )
+  # Current bundle has 4 assessed trajectories (>= 2), but baseline only has 1 (< 2).
+  res <- scans_monitor(
+    current,
+    application = "Support assistant",
+    previous = baseline,
+    thresholds = scans_monitor_thresholds(
+      min_trajectories = 2L,
+      min_tool_calls = 2L,
+      pattern_increase_warn = 0.05,
+      pattern_increase_alert = 0.20
+    )
+  )
+  regression_checks <- res$alerts$check[startsWith(
+    res$alerts$check,
+    "pattern_regression:"
+  )]
+  expect_length(regression_checks, 0L)
+})
+
+test_that("scans_monitor equips takeaway tools with navigable app_url evidence links", {
+  skip_if_not_installed("ellmer", "0.5.0")
+  bundle <- scans_support_bundle()
+  captured <- new.env(parent = emptyenv())
+  captured$tools <- NULL
+
+  fake_client <- function() {
+    chat <- scans_test_chat()
+    chat$set_tools <- function(tools) {
+      captured$tools <- tools
+      invisible(chat)
+    }
+    chat$chat <- function(prompt, echo = "none") {
+      "Reviewed findings with links."
+    }
+    chat$clone <- function(deep = FALSE) chat
+    chat
+  }
+
+  scans_monitor(
+    bundle,
+    application = "Support assistant",
+    client = fake_client,
+    app_url = "https://connect.example.com/scans/"
+  )
+  expect_type(captured$tools, "list")
+  findings <- scans_tool_result(captured$tools$scans_get_findings, limit = 1L)
+  ref_url <- findings$evidence[[1L]]$url
+  expect_match(
+    ref_url,
+    "^https://connect\\.example\\.com/scans/#Support%20assistant/"
+  )
+  expect_match(ref_url, "?event=", fixed = TRUE)
+
+  # Without app_url, tool evidence references do not fabricate URLs.
+  captured$tools <- NULL
+  scans_monitor(
+    bundle,
+    application = "Support assistant",
+    client = fake_client
+  )
+  plain <- scans_tool_result(captured$tools$scans_get_findings, limit = 1L)
+  expect_null(plain$evidence[[1L]]$url)
+})
