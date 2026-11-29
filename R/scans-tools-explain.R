@@ -17,6 +17,8 @@ scans_tools_explain <- function(
     scan = NULL,
     trajectory_id = NULL,
     context_events = 2L,
+    event_offset = 0L,
+    max_events = min(20L, max_rows),
     offset = 0L,
     limit = min(10L, max_rows),
     content_offset = 0L
@@ -25,6 +27,8 @@ scans_tools_explain <- function(
     scan <- scans_tools_blank_to_null(scan)
     trajectory_id <- scans_tools_blank_to_null(trajectory_id)
     context_events <- context_events %||% 2L
+    event_offset <- event_offset %||% 0L
+    max_events <- max_events %||% min(20L, max_rows)
     offset <- offset %||% 0L
     limit <- limit %||% min(10L, max_rows)
     content_offset <- content_offset %||% 0L
@@ -32,6 +36,8 @@ scans_tools_explain <- function(
     scans_tools_string(scan, "scan", TRUE)
     scans_tools_string(trajectory_id, "trajectory_id", TRUE)
     scans_tools_integer(context_events, "context_events", 0L, 10L)
+    scans_tools_integer(event_offset, "event_offset")
+    scans_tools_integer(max_events, "max_events", 1L, max_rows)
     scans_tools_integer(offset, "offset")
     scans_tools_integer(limit, "limit", 1L, max_rows)
     scans_tools_integer(content_offset, "content_offset")
@@ -131,21 +137,46 @@ scans_tools_explain <- function(
         row$turn_id[[1L]],
         as.integer(context_events)
       )
-      if (nrow(event_window) > 0L) {
-        for (j in seq_len(nrow(event_window))) {
+      window_total <- nrow(event_window)
+      cited_total <- sum(event_window$cited)
+      ev_offset_dbl <- as.double(event_offset)
+      ev_limit <- as.integer(max_events)
+      window_page <- event_window[
+        seq_len(window_total) > ev_offset_dbl &
+          seq_len(window_total) <= ev_offset_dbl + ev_limit,
+        ,
+        drop = FALSE
+      ]
+      if (nrow(window_page) > 0L) {
+        for (j in seq_len(nrow(window_page))) {
           add_ref(scans_tools_reference(
             context,
             list(
               trajectory_id = tid,
-              event_id = event_window$event_id[[j]],
-              turn_id = event_window$turn_id[[j]],
+              event_id = window_page$event_id[[j]],
+              turn_id = window_page$turn_id[[j]],
               finding_id = row$finding_id[[1L]]
             )
           ))
         }
       }
-      cited_rows <- event_window[event_window$cited, , drop = FALSE]
-      context_rows <- event_window[!event_window$cited, , drop = FALSE]
+      cited_rows <- window_page[window_page$cited, , drop = FALSE]
+      context_rows <- window_page[!window_page$cited, , drop = FALSE]
+      event_paging <- list(
+        offset = ev_offset_dbl,
+        returned = nrow(window_page),
+        total = window_total,
+        cited_total = as.integer(cited_total),
+        omitted = as.integer(max(
+          0L,
+          window_total - ev_offset_dbl - nrow(window_page)
+        )),
+        next_offset = if (ev_offset_dbl + nrow(window_page) < window_total) {
+          ev_offset_dbl + nrow(window_page)
+        } else {
+          NULL
+        }
+      )
 
       record_idx <- match(tid, context$data$records$trajectory_id)
       record_cols <- setdiff(names(context$data$records), c("search", "index"))
@@ -192,13 +223,16 @@ scans_tools_explain <- function(
         total_findings = nrow(scan_findings)
       )
 
-      eval_rows <- context$data$evaluations[
+      meta_limit <- min(10L, as.integer(max_rows))
+      eval_all <- context$data$evaluations[
         context$data$evaluations$trajectory_id == tid,
         ,
         drop = FALSE
       ]
+      eval_rows <- utils::head(eval_all, meta_limit)
       loss_idx <- which(context$data$loss_trajectory_ids %in% tid)
-      loss_rows <- context$data$losses[loss_idx, , drop = FALSE]
+      loss_all <- context$data$losses[loss_idx, , drop = FALSE]
+      loss_rows <- utils::head(loss_all, meta_limit)
 
       list(
         finding = finding_row,
@@ -215,8 +249,19 @@ scans_tools_explain <- function(
           max_chars,
           content_offset
         ),
+        event_paging = event_paging,
         evaluations = scans_tools_rows(eval_rows, max_chars, content_offset),
-        losses = scans_tools_rows(loss_rows, max_chars, content_offset)
+        evaluations_paging = list(
+          returned = nrow(eval_rows),
+          total = nrow(eval_all),
+          omitted = as.integer(nrow(eval_all) - nrow(eval_rows))
+        ),
+        losses = scans_tools_rows(loss_rows, max_chars, content_offset),
+        losses_paging = list(
+          returned = nrow(loss_rows),
+          total = nrow(loss_all),
+          omitted = as.integer(nrow(loss_all) - nrow(loss_rows))
+        )
       )
     })
 
@@ -249,6 +294,7 @@ scans_tools_explain <- function(
         "Retained evidence only; complete capture and answer quality are not established.",
         "Missing values are unknown. Elapsed time is not model response latency.",
         "Text and nested fields may be sliced; content_slices records omissions.",
+        "Nested events, evaluations, and losses are bounded per finding; use event_offset or scans_read_trajectory to continue.",
         "Findings describe recorded execution behavior, not root cause or task correctness."
       )
     )
@@ -284,6 +330,17 @@ scans_tools_explain <- function(
           ),
           context_events = ellmer::type_integer(
             "Number of surrounding events before and after each cited event (0 to 10; default 2).",
+            required = FALSE
+          ),
+          event_offset = ellmer::type_integer(
+            "Zero-based offset into the nested event window for a finding; defaults to 0.",
+            required = FALSE
+          ),
+          max_events = ellmer::type_integer(
+            paste(
+              "Maximum nested events returned per finding; no more than",
+              max_rows
+            ),
             required = FALSE
           )
         ),

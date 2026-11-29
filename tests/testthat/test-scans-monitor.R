@@ -179,3 +179,64 @@ test_that("scans_monitor_connect runs across named sources and rolls previous sn
   )
   expect_false(is.null(second$results[["Support assistant"]]$changes))
 })
+
+test_that("scans_monitor flags truncated or incomplete reads from report$scope$source", {
+  clean <- trajectory_fixture("simple_exchange")
+  loader <- function() {
+    scans_app_loaded_source(
+      clean,
+      read_info = list(truncated = TRUE, incomplete = TRUE)
+    )
+  }
+  res <- scans_monitor(
+    loader,
+    application = "Clean app",
+    thresholds = scans_monitor_thresholds(min_trajectories = 1L)
+  )
+  expect_identical(res$status, "warning")
+  cap <- res$alerts[res$alerts$check == "capture_completeness", , drop = FALSE]
+  expect_equal(nrow(cap), 1L)
+  expect_identical(cap$status[[1L]], "warning")
+  expect_match(cap$detail[[1L]], "truncated", fixed = TRUE)
+  expect_match(cap$detail[[1L]], "failed to load", fixed = TRUE)
+})
+
+test_that("scans_monitor_connect gives colliding application slugs distinct output directories", {
+  out_dir <- withr::local_tempdir()
+  bundle_a <- trajectory_fixture("simple_exchange")
+  bundle_b <- scans_support_bundle()
+  local_mocked_bindings(
+    scans_app_connect_loaders = function(x, ...) {
+      list(
+        "Support assistant" = function() scans_app_loaded_source(bundle_a),
+        "Support-assistant" = function() scans_app_loaded_source(bundle_b)
+      )
+    }
+  )
+  sources <- c(
+    "Support assistant" = "11111111-1111-4111-8111-111111111111",
+    "Support-assistant" = "22222222-2222-4222-8222-222222222222"
+  )
+  first <- scans_monitor_connect(
+    sources,
+    thresholds = scans_monitor_thresholds(min_trajectories = 1L),
+    output_dir = out_dir
+  )
+  dir_a <- dirname(first$results[["Support assistant"]]$files$snapshot)
+  dir_b <- dirname(first$results[["Support-assistant"]]$files$snapshot)
+  expect_false(identical(dir_a, dir_b))
+  expect_null(first$results[["Support assistant"]]$changes)
+  expect_null(first$results[["Support-assistant"]]$changes)
+  expect_equal(
+    read_investigation(
+      first$results[["Support assistant"]]$files$snapshot
+    )$manifest$application,
+    "Support assistant"
+  )
+  expect_equal(
+    read_investigation(
+      first$results[["Support-assistant"]]$files$snapshot
+    )$manifest$application,
+    "Support-assistant"
+  )
+})

@@ -431,3 +431,56 @@ test_that("scans tools tolerate blank optional strings and guide route basis mis
   )
   expect_true(snippets$paging$total >= 1L)
 })
+
+test_that("scans_explain_finding bounds and paginates nested events, evaluations, and losses", {
+  skip_if_not_installed("ellmer", "0.5.0")
+  bundle <- scans_support_bundle()
+  # Use tight max_rows = 2 so nested event paging and continuation are exercised.
+  tools <- scans_tools(bundle, max_rows = 2L)
+  target_id <- scans_tool_result(
+    tools$scans_get_findings,
+    scans = "repeated_tool_call",
+    limit = 1L
+  )$data[[1L]]$finding_id
+
+  page1 <- scans_tool_result(
+    tools$scans_explain_finding,
+    finding_id = target_id,
+    context_events = 2L,
+    event_offset = 0L,
+    max_events = 2L,
+    limit = 1L
+  )
+  pkt1 <- page1$data[[1L]]
+  expect_equal(
+    length(pkt1$cited_events) + length(pkt1$context_events),
+    2L
+  )
+  expect_equal(pkt1$event_paging$returned, 2L)
+  expect_true(pkt1$event_paging$total > 2L)
+  expect_equal(pkt1$event_paging$omitted, pkt1$event_paging$total - 2L)
+  expect_equal(pkt1$event_paging$next_offset, 2L)
+  expect_true(length(page1$evidence) <= 3L)
+  expect_length(pkt1$evaluations, pkt1$evaluations_paging$returned)
+  expect_length(pkt1$losses, pkt1$losses_paging$returned)
+
+  page2 <- scans_tool_result(
+    tools$scans_explain_finding,
+    finding_id = target_id,
+    context_events = 2L,
+    event_offset = pkt1$event_paging$next_offset,
+    max_events = 2L,
+    limit = 1L
+  )
+  pkt2 <- page2$data[[1L]]
+  expect_equal(pkt2$event_paging$offset, 2L)
+  expect_true(pkt2$event_paging$returned >= 1L)
+  expect_error(
+    tools$scans_explain_finding(
+      finding_id = target_id,
+      max_events = 3L,
+      limit = 1L
+    ),
+    class = "scans_error_tools_limit"
+  )
+})

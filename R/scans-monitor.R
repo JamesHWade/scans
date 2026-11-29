@@ -368,14 +368,26 @@ scans_monitor_connect <- function(
     days = days
   )
 
+  guids <- as.list(x)
+  dir_names <- vapply(
+    names(loaders),
+    function(label) monitor_app_dir(label, guids[[label]]),
+    character(1)
+  )
+  if (anyDuplicated(dir_names) > 0L) {
+    scans_abort(
+      "Monitored applications map to duplicate output directory names.",
+      class = "scans_error_monitor_input"
+    )
+  }
+
   results <- Map(
-    function(label, loader) {
-      slug <- monitor_slug(label)
+    function(label, loader, dir_name) {
       prev_path <- if (scans_app_has_string(previous_dir)) {
-        file.path(previous_dir, slug, "snapshot.json")
+        file.path(previous_dir, dir_name, "snapshot.json")
       }
       app_out <- if (scans_app_has_string(output_dir)) {
-        file.path(output_dir, slug)
+        file.path(output_dir, dir_name)
       }
       scans_monitor(
         x = loader,
@@ -392,7 +404,8 @@ scans_monitor_connect <- function(
       )
     },
     names(loaders),
-    loaders
+    loaders,
+    unname(dir_names)
   )
   names(results) <- names(loaders)
 
@@ -1110,7 +1123,7 @@ monitor_evaluate_alerts <- function(report, changes, thresholds) {
     }
   }
 
-  read_info <- report$scope$read %||% list()
+  read_info <- report$scope$source %||% list()
   if (isTRUE(read_info$truncated) || isTRUE(read_info$incomplete)) {
     reasons <- c(
       if (isTRUE(read_info$truncated)) "span ceiling truncated the read",
@@ -1299,6 +1312,21 @@ monitor_slug <- function(label) {
   slug <- tolower(gsub("[^A-Za-z0-9]+", "-", trimws(label)))
   slug <- gsub("^-+|-+$", "", slug)
   if (!nzchar(slug)) "app" else slug
+}
+
+monitor_app_dir <- function(label, guid = NULL) {
+  slug <- monitor_slug(label)
+  key <- if (scans_app_has_string(guid)) {
+    paste0(enc2utf8(label), "\n", tolower(trimws(guid)))
+  } else {
+    enc2utf8(label)
+  }
+  suffix <- if (requireNamespace("digest", quietly = TRUE)) {
+    substr(digest::digest(key, algo = "sha256", serialize = FALSE), 1L, 8L)
+  } else {
+    paste(sprintf("%02x", as.integer(charToRaw(key))), collapse = "")
+  }
+  paste0(slug, "-", suffix)
 }
 
 monitor_fmt_pct <- function(x) {
