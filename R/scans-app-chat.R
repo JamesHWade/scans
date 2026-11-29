@@ -232,12 +232,44 @@ scans_app_chat_server <- function(
     }
     tools <- scans_tools_build(context, on_evidence = record_evidence)
     if (allow_update) {
+      check_current_snapshot <- function() {
+        live <- tryCatch(shiny::isolate(snapshot()), error = function(e) NULL)
+        if (
+          is.null(live) ||
+            !identical(live$manifest$snapshot_id, saved$manifest$snapshot_id) ||
+            !identical(live$manifest$revision_id, saved$manifest$revision_id)
+        ) {
+          scans_abort(
+            "The dashboard switched to a different snapshot while this response was running; this filter update was not applied.",
+            class = "scans_error_chat_filter"
+          )
+        }
+        invisible(NULL)
+      }
+      bound_update <- if (is.function(on_update)) {
+        function(filter, title, focus, matched) {
+          check_current_snapshot()
+          on_update(
+            filter = filter,
+            title = title,
+            focus = focus,
+            matched = matched,
+            snapshot = saved
+          )
+        }
+      }
+      bound_reset <- if (is.function(on_reset)) {
+        function() {
+          check_current_snapshot()
+          on_reset(snapshot = saved)
+        }
+      }
       tools <- c(
         tools,
         scans_chat_dashboard_tools(
           context,
-          on_update = on_update,
-          on_reset = on_reset,
+          on_update = bound_update,
+          on_reset = bound_reset,
           on_evidence = record_evidence
         )
       )
@@ -384,7 +416,32 @@ scans_app_ask_server <- function(
     state$viewing_chat_snapshot(FALSE)
   }
 
-  apply_chat_filter <- function(filter, title, focus, matched) {
+  check_chat_snapshot <- function(snapshot) {
+    if (is.null(snapshot)) {
+      return(invisible(NULL))
+    }
+    live <- tryCatch(shiny::isolate(chat_snapshot()), error = function(e) NULL)
+    if (
+      is.null(live) ||
+        !identical(live$manifest$snapshot_id, snapshot$manifest$snapshot_id) ||
+        !identical(live$manifest$revision_id, snapshot$manifest$revision_id)
+    ) {
+      scans_abort(
+        "The dashboard switched to a different snapshot while this response was running; this filter update was not applied.",
+        class = "scans_error_chat_filter"
+      )
+    }
+    invisible(NULL)
+  }
+
+  apply_chat_filter <- function(
+    filter,
+    title,
+    focus,
+    matched,
+    snapshot = NULL
+  ) {
+    check_chat_snapshot(snapshot)
     current <- shiny::isolate(state$data())
     if (is.null(current)) {
       return(invisible(NULL))
@@ -435,7 +492,8 @@ scans_app_ask_server <- function(
     invisible(NULL)
   }
 
-  reset_chat_filter <- function() {
+  reset_chat_filter <- function(snapshot = NULL) {
+    check_chat_snapshot(snapshot)
     current <- shiny::isolate(state$data())
     if (!is.null(current)) {
       choices <- scans_app_filter_choices(current)

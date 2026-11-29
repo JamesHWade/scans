@@ -307,3 +307,50 @@ test_that("Explain buttons in scans_app prepare finding and pattern prompts", {
     state$chat_state$ask <- orig_ask
   })
 })
+
+test_that("scans_update_dashboard and scans_reset_dashboard reject stale snapshot updates", {
+  skip_if_not_installed("shinychat", "0.5.0")
+  skip_if_not_installed("ellmer", "0.5.0")
+  app <- scans_app(
+    list(
+      "App A" = scans_support_bundle(),
+      "App B" = trajectory_fixture("simple_exchange")
+    ),
+    chat_factory = scans_test_chat
+  )
+
+  shiny::testServer(app$serverFuncSource(), {
+    session$setInputs(
+      scans_app_application = "App A",
+      scans_app_scans = scan_registry()$scan,
+      scans_app_view = "application",
+      scans_app_ask_scope = "filtered"
+    )
+    session$setInputs(
+      scans_app_ask_user_input = list("Show repeated tool calls")
+    )
+    scans_test_drain(session, function() {
+      !is.null(chat_state$module$last_turn())
+    })
+    tools_a <- chat_state$module$client$get_tools()
+
+    # Switch to App B while App A's pinned tools remain active.
+    session$setInputs(scans_app_application = "App B")
+    session$flushReact()
+
+    expect_error(
+      tools_a$scans_update_dashboard(
+        title = "Stale filter from App A",
+        pattern = "repeated_tool_call"
+      ),
+      class = "scans_error_chat_filter"
+    )
+    expect_error(
+      tools_a$scans_reset_dashboard(),
+      class = "scans_error_chat_filter"
+    )
+    expect_null(chat_filter_title())
+    expect_null(pattern_filter())
+    expect_length(facets(), 0L)
+  })
+})
