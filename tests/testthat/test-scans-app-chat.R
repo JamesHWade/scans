@@ -354,3 +354,49 @@ test_that("scans_update_dashboard and scans_reset_dashboard reject stale snapsho
     expect_length(facets(), 0L)
   })
 })
+
+test_that("scans_update_dashboard reports full-snapshot matches even when Ask started from a filtered cohort", {
+  skip_if_not_installed("shinychat", "0.5.0")
+  skip_if_not_installed("ellmer", "0.5.0")
+  app <- scans_app(scans_support_bundle(), chat_factory = scans_test_chat)
+
+  shiny::testServer(app$serverFuncSource(), {
+    session$setInputs(
+      scans_app_scans = scan_registry()$scan,
+      scans_app_view = "application",
+      scans_app_query = "invoice",
+      scans_app_ask_scope = "filtered"
+    )
+    session$flushReact()
+    expect_true(length(visible()) < nrow(data()$info))
+    narrow_count <- length(visible())
+
+    session$setInputs(
+      scans_app_ask_user_input = list("Show all repeated tool calls")
+    )
+    scans_test_drain(session, function() {
+      !is.null(chat_state$module$last_turn())
+    })
+    tools <- chat_state$module$client$get_tools()
+
+    # Read-only tools stay scoped to the pre-filtered Ask cohort.
+    findings <- scans_tool_result(tools$scans_get_findings)
+    expect_equal(findings$scope$trajectories, narrow_count)
+
+    # Dashboard filter tools evaluate against the full snapshot that the
+    # updated dashboard filters will display.
+    updated <- jsonlite::fromJSON(
+      tools$scans_update_dashboard(
+        title = "Repeated tool calls across snapshot",
+        pattern = "repeated_tool_call"
+      ),
+      simplifyVector = FALSE
+    )
+    expect_equal(updated$matched$total_in_scope, nrow(data()$info))
+    expect_equal(updated$matched$trajectories, 1L)
+
+    reset <- scans_tool_result(tools$scans_reset_dashboard)
+    expect_equal(reset$matched$total_in_scope, nrow(data()$info))
+    expect_equal(reset$matched$trajectories, nrow(data()$info))
+  })
+})

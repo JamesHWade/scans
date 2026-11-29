@@ -439,7 +439,7 @@ scans_chat_dashboard_tools <- function(
         analysis_source = context$analysis_source
       ),
       limitations = c(
-        "Dashboard filters narrow the visible cohort without modifying retained evidence.",
+        "Dashboard filters replace the active view across the full snapshot without modifying retained evidence.",
         "No findings is not proof of success."
       )
     )

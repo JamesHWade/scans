@@ -264,10 +264,15 @@ scans_app_chat_server <- function(
           on_reset(snapshot = saved)
         }
       }
+      # Dashboard filter updates replace the app's active filters across the
+      # full snapshot, so evaluate counts and evidence against all snapshot IDs
+      # rather than only the pre-filtered Ask scope.
+      dashboard_context <- context
+      dashboard_context$ids <- unique(context$data$info$trajectory_id)
       tools <- c(
         tools,
         scans_chat_dashboard_tools(
-          context,
+          dashboard_context,
           on_update = bound_update,
           on_reset = bound_reset,
           on_evidence = record_evidence
@@ -469,6 +474,27 @@ scans_app_ask_server <- function(
       value = isTRUE(filter$findings_only),
       session = session
     )
+    if (
+      isTRUE(state$has_store) || isTRUE(shiny::isolate(state$annotated_only()))
+    ) {
+      bslib::update_switch(
+        "scans_app_annotated_only",
+        value = FALSE,
+        session = session
+      )
+    }
+    if (isTRUE(state$has_store)) {
+      shiny::updateSelectInput(
+        session,
+        "scans_app_review_state",
+        selected = "all"
+      )
+      shiny::updateSelectInput(
+        session,
+        "scans_app_review_label",
+        selected = ""
+      )
+    }
     state$pattern_filter(filter$pattern)
     state$facets(scans_app_facet_validate(current, filter$facets %||% list()))
     state$chat_filter_title(title)
@@ -515,6 +541,28 @@ scans_app_ask_server <- function(
         value = FALSE,
         session = session
       )
+      if (
+        isTRUE(state$has_store) ||
+          isTRUE(shiny::isolate(state$annotated_only()))
+      ) {
+        bslib::update_switch(
+          "scans_app_annotated_only",
+          value = FALSE,
+          session = session
+        )
+      }
+      if (isTRUE(state$has_store)) {
+        shiny::updateSelectInput(
+          session,
+          "scans_app_review_state",
+          selected = "all"
+        )
+        shiny::updateSelectInput(
+          session,
+          "scans_app_review_label",
+          selected = ""
+        )
+      }
     }
     state$pattern_filter(NULL)
     state$facets(list())
