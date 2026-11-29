@@ -165,10 +165,10 @@ test_that("ScansChat UI, sidebar, and standalone app construct cleanly", {
   expect_match(ui_html, "custom_chat-filter_banner", fixed = TRUE)
 
   sb <- sc$sidebar(width = 360)
-  expect_true(inherits(sb, "sidebar"))
+  expect_s3_class(sb, "sidebar")
 
   app <- scans_chat_app(bundle, client = scans_test_chat)
-  expect_true(inherits(app, "shiny.appobj"))
+  expect_s3_class(app, "shiny.appobj")
 })
 
 test_that("ScansChat reactive accessors error outside a Shiny session", {
