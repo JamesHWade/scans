@@ -311,6 +311,14 @@ scans_app_performance_ui <- function(
     htmltools::div(
       class = "scans-app-overview-title",
       htmltools::tags$h1("Overview"),
+      if (chat && scans_app_has_string(scope$pattern)) {
+        shiny::actionButton(
+          "scans_app_explain_pattern",
+          paste("Explain", tolower(scans_app_pattern_label(scope$pattern))),
+          icon = shiny::icon("comment-dots"),
+          class = "btn-outline-primary"
+        )
+      },
       if (chat) {
         shiny::actionButton(
           "scans_app_ask_overview",

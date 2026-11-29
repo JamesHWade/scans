@@ -1,0 +1,71 @@
+---
+title: "Scheduled scans monitor"
+format:
+  html:
+    embed-resources: true
+    theme: cosmo
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(scans)
+
+# Reuses the same Connect source configuration as deploy/connect/config.R.
+source("../connect/config.R", local = TRUE)
+config <- scans_connect_config()
+
+days <- as.integer(Sys.getenv("SCANS_MONITOR_DAYS", unset = "7"))
+app_url <- trimws(Sys.getenv("SCANS_MONITOR_APP_URL", unset = ""))
+if (!nzchar(app_url)) app_url <- NULL
+
+output_dir <- trimws(Sys.getenv("SCANS_MONITOR_DIR", unset = "monitor-output"))
+client_spec <- trimws(Sys.getenv("SCANS_CHAT_CLIENT", unset = ""))
+client <- if (nzchar(client_spec)) client_spec else NULL
+
+alert_only <- tolower(Sys.getenv("SCANS_MONITOR_ALERT_ONLY", unset = "true")) %in%
+  c("1", "true", "yes")
+
+batch <- scans_monitor_connect(
+  config$sources,
+  days = days,
+  n = config$n,
+  reader = config$reader,
+  jobs = config$jobs,
+  client = client,
+  app_url = app_url,
+  output_dir = output_dir
+)
+
+# On Posit Connect, suppress routine scheduled emails when every monitored app
+# is clean and SCANS_MONITOR_ALERT_ONLY=true.
+if (
+  isTRUE(alert_only) &&
+    !batch$status %in% c("warning", "alert") &&
+    requireNamespace("rmarkdown", quietly = TRUE) &&
+    exists("output_metadata", envir = asNamespace("rmarkdown"))
+) {
+  rmarkdown::output_metadata$set(rsc_email_suppress_scheduled = TRUE)
+}
+```
+
+## Fleet summary
+
+Overall status: **`r toupper(batch$status)`** (checked `r format(batch$checked_at, "%Y-%m-%d %H:%M UTC", tz = "UTC")`, rolling `r days`-day window).
+
+```{r}
+#| label: fleet-table
+#| echo: false
+knitr::kable(batch$summary)
+```
+
+```{r}
+#| label: details
+#| echo: false
+#| results: asis
+for (res in batch$results) {
+  cat("\n\n---\n\n")
+  cat(format(res))
+  cat("\n")
+}
+```

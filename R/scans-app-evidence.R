@@ -1,4 +1,4 @@
-scans_app_evidence_ui <- function(data, index) {
+scans_app_evidence_ui <- function(data, index, chat = FALSE) {
   if (is.null(index)) {
     return(scans_app_empty_ui("Select a trajectory to inspect its evidence."))
   }
@@ -41,7 +41,7 @@ scans_app_evidence_ui <- function(data, index) {
         }
       )
     ),
-    scans_app_findings_ui(data, finding_rows),
+    scans_app_findings_ui(data, finding_rows, chat = chat),
     bslib::accordion(
       open = FALSE,
       multiple = TRUE,
@@ -70,7 +70,7 @@ scans_app_evidence_ui <- function(data, index) {
   )
 }
 
-scans_app_findings_ui <- function(data, rows) {
+scans_app_findings_ui <- function(data, rows, chat = FALSE) {
   if (length(rows) == 0L) {
     return(scans_app_empty_ui(
       "No findings to display. Check Scanner assessments for evidence coverage and execution status.",
@@ -79,6 +79,7 @@ scans_app_findings_ui <- function(data, rows) {
   }
   htmltools::tagList(lapply(rows, function(row) {
     finding <- data$findings[row, , drop = FALSE]
+    label <- scans_app_first_string(finding$label[[1L]], finding$scan[[1L]])
     evidence <- finding$event_ids[[1L]]
     if (
       length(evidence) == 0L && scans_app_has_string(finding$event_id[[1L]])
@@ -98,9 +99,7 @@ scans_app_findings_ui <- function(data, rows) {
           scans_app_title_case(finding$severity[[1L]]),
           finding$severity[[1L]]
         ),
-        htmltools::tags$strong(
-          scans_app_first_string(finding$label[[1L]], finding$scan[[1L]])
-        )
+        htmltools::tags$strong(label)
       ),
       if (scans_app_has_string(finding$explanation[[1L]])) {
         htmltools::tags$p(finding$explanation[[1L]])
@@ -110,6 +109,18 @@ scans_app_findings_ui <- function(data, rows) {
           class = "scans-app-evidence-links",
           htmltools::tags$span("Evidence"),
           links
+        )
+      },
+      if (isTRUE(chat) && scans_app_has_string(finding$finding_id[[1L]])) {
+        htmltools::div(
+          class = "scans-app-finding-actions",
+          htmltools::tags$button(
+            type = "button",
+            class = "btn btn-sm btn-outline-secondary scans-app-explain-btn",
+            `data-scans-explain-finding` = finding$finding_id[[1L]],
+            `data-scans-explain-label` = label,
+            "Explain in Ask"
+          )
         )
       }
     )

@@ -198,3 +198,112 @@ test_that("Ask rejects outdated ellmer before initializing a provider", {
   )
   expect_equal(recorded$calls, 0L)
 })
+
+test_that("scans_app Ask wires explain and dashboard filter tools and renders Explain buttons", {
+  skip_if_not_installed("shinychat", "0.5.0")
+  skip_if_not_installed("ellmer", "0.5.0")
+  bundle <- scans_support_bundle()
+  data <- scans_app_data(bundle)
+  retry_idx <- match("otel/retry", data$info$trajectory_id)
+
+  without_chat <- as.character(scans_app_evidence_ui(
+    data,
+    retry_idx,
+    chat = FALSE
+  ))
+  with_chat <- as.character(scans_app_evidence_ui(data, retry_idx, chat = TRUE))
+  expect_no_match(without_chat, "data-scans-explain-finding", fixed = TRUE)
+  expect_match(with_chat, "data-scans-explain-finding", fixed = TRUE)
+
+  app <- scans_app(bundle, chat_factory = scans_test_chat)
+  shiny::testServer(app$serverFuncSource(), {
+    session$setInputs(
+      scans_app_scans = scan_registry()$scan,
+      scans_app_view = "application",
+      scans_app_ask_scope = "filtered"
+    )
+    session$setInputs(
+      scans_app_ask_user_input = list("Show repeated tool calls")
+    )
+    scans_test_drain(session, function() {
+      !is.null(chat_state$module$last_turn())
+    })
+    tools <- chat_state$module$client$get_tools()
+    expect_true("scans_explain_finding" %in% names(tools))
+    expect_true("scans_update_dashboard" %in% names(tools))
+    expect_true("scans_reset_dashboard" %in% names(tools))
+
+    res <- jsonlite::fromJSON(
+      tools$scans_update_dashboard(
+        title = "Repeated lookup_order calls",
+        pattern = "repeated_tool_call",
+        tool = "lookup_order"
+      ),
+      simplifyVector = FALSE
+    )
+    session$flushReact()
+    expect_equal(res$matched$trajectories, 1L)
+    expect_identical(chat_filter_title(), "Repeated lookup_order calls")
+    expect_identical(pattern_filter(), "repeated_tool_call")
+    expect_identical(facets()$tool, "lookup_order")
+    expect_match(
+      output$scans_app_ask_filter$html,
+      "Repeated lookup_order calls",
+      fixed = TRUE
+    )
+
+    # Reset via tool clears pattern, facets, and title.
+    scans_tool_result(tools$scans_reset_dashboard)
+    session$flushReact()
+    expect_null(chat_filter_title())
+    expect_null(pattern_filter())
+    expect_length(facets(), 0L)
+  })
+})
+
+test_that("Explain buttons in scans_app prepare finding and pattern prompts", {
+  skip_if_not_installed("shinychat", "0.5.0")
+  skip_if_not_installed("ellmer", "0.5.0")
+  bundle <- scans_support_bundle()
+  app <- scans_app(bundle, chat_factory = scans_test_chat)
+
+  shiny::testServer(app$serverFuncSource(), {
+    session$setInputs(
+      scans_app_scans = scan_registry()$scan,
+      scans_app_view = "trajectory",
+      scans_app_inspect = "otel/retry"
+    )
+    session$flushReact()
+    asked <- new.env(parent = emptyenv())
+    asked$prompts <- character()
+    orig_ask <- state$chat_state$ask
+    state$chat_state$ask <- function(prompt, submit = TRUE) {
+      asked$prompts <- c(asked$prompts, prompt)
+      invisible(prompt)
+    }
+    fid <- data()$findings$finding_id[[1L]]
+    session$setInputs(
+      scans_app_explain_finding = list(
+        finding_id = fid,
+        label = "Repeated tool call",
+        nonce = 1
+      )
+    )
+    expect_length(asked$prompts, 1L)
+    expect_match(asked$prompts[[1L]], fid, fixed = TRUE)
+    expect_match(asked$prompts[[1L]], "Repeated tool call", fixed = TRUE)
+
+    pattern_filter("repeated_tool_call")
+    session$flushReact()
+    session$setInputs(scans_app_explain_pattern = 1L)
+    expect_length(asked$prompts, 2L)
+    expect_match(asked$prompts[[2L]], "repeated_tool_call", fixed = TRUE)
+
+    session$setInputs(
+      scans_app_ask_preset = list(label = "Top takeaways", nonce = 2)
+    )
+    expect_length(asked$prompts, 3L)
+    expect_match(asked$prompts[[3L]], "top 3 to 5 takeaways", fixed = TRUE)
+    state$chat_state$ask <- orig_ask
+  })
+})

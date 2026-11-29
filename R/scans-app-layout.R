@@ -98,10 +98,12 @@ scans_app_ui <- function(
           icon = shiny::icon("ellipsis")
         ),
         title = "Snapshot options",
-        if (investigations) {
-          scans_app_investigation_ui(open = is.null(sources$comparison))
-        },
-        scans_app_scanner_ui(scanner_registry(scanners))
+        options = list(customClass = "scans-app-options-popover"),
+        scans_app_options_ui(
+          investigations = investigations,
+          open = is.null(sources$comparison),
+          registry = scanner_registry(scanners)
+        )
       )
     ),
     theme = shinychat::page_chat_theme(
@@ -339,45 +341,71 @@ scans_app_attach_dependency <- function(page) {
 }
 
 
+# Unified Options popover layout: keeps Save/open and Scans visually matched.
+scans_app_options_ui <- function(
+  investigations = FALSE,
+  open = TRUE,
+  registry = scan_registry()
+) {
+  panels <- list()
+  if (isTRUE(investigations)) {
+    panels <- c(panels, list(scans_app_investigation_panel(open = open)))
+  }
+  panels <- c(panels, list(scans_app_scanner_panel(registry)))
+  htmltools::div(
+    class = "scans-app-options-body",
+    do.call(
+      bslib::accordion,
+      c(
+        list(
+          open = FALSE,
+          multiple = TRUE,
+          class = "scans-app-options-accordion scans-app-scanners"
+        ),
+        panels
+      )
+    ),
+    if (isTRUE(investigations)) {
+      shiny::uiOutput("scans_app_investigation_status")
+    }
+  )
+}
+
 # Changing scan settings recomputes findings from the loaded bundle.
-scans_app_scanner_ui <- function(registry = scan_registry()) {
+scans_app_scanner_panel <- function(registry = scan_registry()) {
   choices <- stats::setNames(registry$scan, scans_app_scan_label(registry))
-  bslib::accordion(
-    open = FALSE,
-    class = "scans-app-scanners",
-    bslib::accordion_panel(
-      "Scans",
-      icon = NULL,
-      shiny::checkboxGroupInput(
-        "scans_app_scans",
-        label = NULL,
-        choices = choices,
-        selected = registry$scan,
+  bslib::accordion_panel(
+    "Scans",
+    icon = NULL,
+    shiny::checkboxGroupInput(
+      "scans_app_scans",
+      label = NULL,
+      choices = choices,
+      selected = registry$scan,
+      width = "100%"
+    ),
+    bslib::layout_columns(
+      col_widths = c(6, 6),
+      shiny::numericInput(
+        "scans_app_repeat_threshold",
+        "Repeat at",
+        value = 2L,
+        min = 2L,
+        step = 1L,
         width = "100%"
       ),
-      bslib::layout_columns(
-        col_widths = c(6, 6),
-        shiny::numericInput(
-          "scans_app_repeat_threshold",
-          "Repeat at",
-          value = 2L,
-          min = 2L,
-          step = 1L,
-          width = "100%"
-        ),
-        shiny::numericInput(
-          "scans_app_loop_threshold",
-          "Loop at",
-          value = 3L,
-          min = 2L,
-          step = 1L,
-          width = "100%"
-        )
-      ),
-      htmltools::div(
-        class = "scans-app-scanner-note",
-        shiny::textOutput("scans_app_scan_summary", inline = TRUE)
+      shiny::numericInput(
+        "scans_app_loop_threshold",
+        "Loop at",
+        value = 3L,
+        min = 2L,
+        step = 1L,
+        width = "100%"
       )
+    ),
+    htmltools::div(
+      class = "scans-app-scanner-note",
+      shiny::textOutput("scans_app_scan_summary", inline = TRUE)
     )
   )
 }

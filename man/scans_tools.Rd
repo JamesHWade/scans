@@ -32,11 +32,11 @@ custom findings and assessments, so \code{scanners} must be \code{NULL} for one.
 \value{
 A named list of ellmer tools: \code{scans_list_trajectories},
 \code{scans_summarize}, \code{scans_read_trajectory}, \code{scans_find_events},
-\code{scans_get_findings}, \code{scans_measure}, \code{scans_route_counts}, and
-\code{scans_route_candidates}.
+\code{scans_get_findings}, \code{scans_explain_finding}, \code{scans_measure},
+\code{scans_route_counts}, and \code{scans_route_candidates}.
 }
 \description{
-\code{scans_tools()} creates eight read-only ellmer tools backed by deterministic
+\code{scans_tools()} creates nine read-only ellmer tools backed by deterministic
 scans queries. The tools inspect a fixed copy of the supplied evidence; they
 cannot fetch sources, replay recorded tools, execute R, or write reviews.
 Register the returned tools with an ellmer chat using \code{chat$set_tools()}.

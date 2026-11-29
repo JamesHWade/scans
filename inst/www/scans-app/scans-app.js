@@ -267,6 +267,33 @@
         Shiny.setInputValue('scans_app_chat_evidence', link.getAttribute('href').slice(16), {priority:'event'});
         return;
       }
+      var askPreset = event.target.closest("[data-scans-ask-prompt]");
+      if (askPreset) {
+        event.preventDefault();
+        Shiny.setInputValue(
+          "scans_app_ask_preset",
+          {
+            label: askPreset.dataset.scansAskPrompt,
+            nonce: Date.now()
+          },
+          { priority: "event" }
+        );
+        return;
+      }
+      var explain = event.target.closest("[data-scans-explain-finding]");
+      if (explain) {
+        event.preventDefault();
+        Shiny.setInputValue(
+          "scans_app_explain_finding",
+          {
+            finding_id: explain.dataset.scansExplainFinding,
+            label: explain.dataset.scansExplainLabel || null,
+            nonce: Date.now()
+          },
+          { priority: "event" }
+        );
+        return;
+      }
       var evidence = event.target.closest('[data-scans-event]');
       if (evidence) {
         event.preventDefault();
