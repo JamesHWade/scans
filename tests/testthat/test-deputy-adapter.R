@@ -741,3 +741,46 @@ test_that("Deputy callback results become plain data", {
     )
   )
 })
+
+test_that("Deputy results preserve plain-data @extra$graft metadata on tool results", {
+  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("ellmer", "0.5.0")
+
+  req <- ellmer::ContentToolRequest(
+    "call-graft-1",
+    "graft_recall",
+    list(stream = "design")
+  )
+  graft_meta <- list(
+    status = "accepted",
+    stream = "design",
+    purpose = "check",
+    decision_id = "sha256:abc123",
+    selection_id = "sha256:def456",
+    root_refs = list(list(id = "art-1", revision = "rev-1")),
+    artifact_refs = list(list(id = "art-1", revision = "rev-1")),
+    artifact_count = 1L,
+    text_bytes = 256L,
+    truncated = FALSE,
+    omitted_refs = list(),
+    omitted_count = 0L
+  )
+  turns <- list(
+    ellmer::UserTurn(list(ellmer::ContentText("Recall design"))),
+    ellmer::AssistantTurn(list(req)),
+    ellmer::UserTurn(list(ellmer::ContentToolResult(
+      value = "{\"status\":\"accepted\"}",
+      extra = list(graft = graft_meta),
+      request = req
+    ))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Done")))
+  )
+
+  result <- deputy_result_fixture(overrides = list(turns = turns))
+  bundle <- as_trajectory_deputy(result)
+  events <- trajectory_events(bundle)
+  tr <- events[events$event_type == "tool_result", , drop = FALSE]
+
+  expect_equal(nrow(trajectory_losses(bundle)), 0L)
+  expect_identical(tr$metadata[[1L]]$graft, graft_meta)
+})
