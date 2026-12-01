@@ -165,18 +165,27 @@ executed.
 Supply `chat_factory` to enable an optional Ask tab beside Findings. It
 must return an ellmer chat configured with your chosen provider. Each
 session clones the client, clears its prior turns and tools, and
-registers only
-[`scans_tools()`](https://jameshwade.github.io/scans/reference/scans_tools.md).
-Provider requests begin when the user submits a question. The permitted
-trajectories and snapshot are fixed at submission; browsing while a
-response streams cannot change them. Changing scope starts fresh model
-context while keeping earlier answers and drafts visible. Links in older
-answers open their retained snapshot, with a return-to-source action.
-Chat history and evidence references last only for the current session.
-The provider receives the submitted question and any retained evidence
-its tools read. Existing redactions remain intact; no new anonymization
-occurs. A recent shinychat with `page_chat_theme()` and
-`chat_server()$set_client()` is required for this surface.
+registers
+[`scans_tools()`](https://jameshwade.github.io/scans/reference/scans_tools.md)
+(including `scans_explain_finding` for deep finding walkthroughs) plus
+`scans_update_dashboard` and `scans_reset_dashboard` for
+natural-language filtering of the visible cohort. Finding cards and
+active pattern filters also offer an Explain action that opens Ask with
+a focused question. Provider requests begin when the user submits a
+question. The permitted trajectories and snapshot are fixed at
+submission; browsing while a response streams cannot change them.
+Changing scope starts fresh model context while keeping earlier answers
+and drafts visible. Links in older answers open their retained snapshot,
+with a return-to-source action. Chat history and evidence references
+last only for the current session. The provider receives the submitted
+question and any retained evidence its tools read. Existing redactions
+remain intact; no new anonymization occurs. A recent shinychat with
+`page_chat_theme()` and `chat_server()$set_client()` is required for
+this surface. For a standalone or embeddable `querychat`-style chatbot
+module outside `scans_app()`, see
+[`scans_chat()`](https://jameshwade.github.io/scans/reference/scans_chat.md)
+and
+[`scans_chat_app()`](https://jameshwade.github.io/scans/reference/scans_chat_app.md).
 
 ## Saved investigations
 

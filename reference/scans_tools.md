@@ -1,6 +1,6 @@
 # Create tools for exploring retained trajectories
 
-`scans_tools()` creates eight read-only ellmer tools backed by
+`scans_tools()` creates nine read-only ellmer tools backed by
 deterministic scans queries. The tools inspect a fixed copy of the
 supplied evidence; they cannot fetch sources, replay recorded tools,
 execute R, or write reviews. Register the returned tools with an ellmer
@@ -55,8 +55,8 @@ scans_tools(
 
 A named list of ellmer tools: `scans_list_trajectories`,
 `scans_summarize`, `scans_read_trajectory`, `scans_find_events`,
-`scans_get_findings`, `scans_measure`, `scans_route_counts`, and
-`scans_route_candidates`.
+`scans_get_findings`, `scans_explain_finding`, `scans_measure`,
+`scans_route_counts`, and `scans_route_candidates`.
 
 ## Details
 

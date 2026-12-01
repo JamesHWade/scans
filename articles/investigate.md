@@ -439,7 +439,7 @@ writeLines(markdown[seq_len(match("## Patterns", markdown) - 1L)])
 #> - Source details as recorded: `kind` (value withheld); `incomplete` TRUE. Free-form details may name a person, so their values print only with user identifiers.
 #> - Snapshot `sha256:7431550c1837469f5f746502b7f2d8195948cd84c517d290b6e4bf5bf967b65a`, revision `sha256:b0a236c42d0194fc2599cea4d069d4b363121f38bdfd487ef140d7949175e51a`.
 #> - Scans: 11 selected, repeat threshold 2, loop threshold 3; analysis by scans 0.0.0.9000.
-#> - Generated 2026-11-26 23:26 UTC by scans 0.0.0.9000.
+#> - Generated 2026-12-01 00:53 UTC by scans 0.0.0.9000.
 #> 
 #> ## Headline
 #> 

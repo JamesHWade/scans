@@ -391,6 +391,20 @@ Scans.
   : Explore trajectory diagnostics with the scans app
 - [`scans_app_connect()`](https://jameshwade.github.io/scans/reference/scans_app_connect.md)
   : Review Posit Connect traces with the scans app
+- [`scans_chat()`](https://jameshwade.github.io/scans/reference/scans_chat.md)
+  : Create a querychat-style chatbot for exploring trajectory findings
+- [`scans_chat_app()`](https://jameshwade.github.io/scans/reference/scans_chat_app.md)
+  : Launch a standalone querychat-style app for trajectory findings
+- [`scans_chat_prompts()`](https://jameshwade.github.io/scans/reference/scans_chat_prompts.md)
+  : Built-in takeaway prompt presets for scans chat
+- [`is_scans_chat()`](https://jameshwade.github.io/scans/reference/is_scans_chat.md)
+  : Test whether an object is a ScansChat instance
+- [`scans_monitor()`](https://jameshwade.github.io/scans/reference/scans_monitor.md)
+  : Run a passive diagnostic check for scheduled jobs and CI
+- [`scans_monitor_connect()`](https://jameshwade.github.io/scans/reference/scans_monitor_connect.md)
+  : Monitor Posit Connect applications on a schedule
+- [`scans_monitor_thresholds()`](https://jameshwade.github.io/scans/reference/scans_monitor_thresholds.md)
+  : Configure thresholds for passive trajectory monitoring
 - [`scans_tools()`](https://jameshwade.github.io/scans/reference/scans_tools.md)
   : Create tools for exploring retained trajectories
 

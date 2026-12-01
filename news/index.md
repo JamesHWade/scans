@@ -2,6 +2,51 @@
 
 ## scans 0.0.0.9000
 
+- New
+  [`scans_monitor()`](https://jameshwade.github.io/scans/reference/scans_monitor.md),
+  [`scans_monitor_connect()`](https://jameshwade.github.io/scans/reference/scans_monitor_connect.md),
+  and
+  [`scans_monitor_thresholds()`](https://jameshwade.github.io/scans/reference/scans_monitor_thresholds.md)
+  provide headless scheduled/passive performance monitoring for AI agent
+  apps with denominator-aware alerts, rolling period-over-period drift
+  detection against prior snapshots, optional tool-grounded AI
+  takeaways, artifact exports (`snapshot.json`, `report.html`,
+  `summary.md`, `summary.json`), and a ready-to-schedule Posit Connect
+  Quarto template in `deploy/connect-monitor/`.
+
+- New
+  [`scans_chat_prompts()`](https://jameshwade.github.io/scans/reference/scans_chat_prompts.md)
+  provides curated one-click takeaway prompt presets (`Top takeaways`,
+  `Failure patterns`, `Latency & tokens`, `Next fixes`) surfaced in both
+  [`scans_chat()`](https://jameshwade.github.io/scans/reference/scans_chat.md)
+  and
+  [`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)’s
+  Ask pane.
+
+- New
+  [`scans_chat()`](https://jameshwade.github.io/scans/reference/scans_chat.md)
+  and
+  [`scans_chat_app()`](https://jameshwade.github.io/scans/reference/scans_chat_app.md)
+  provide a reusable, `querychat`-style `ScansChat` R6 module (`$ui()`,
+  `$sidebar()`, `$server()`, `$app()`, plus session-isolated reactive
+  `$trajectories()`, `$findings()`, `$assessments()`, `$measures()`,
+  `$filter()`, `$title()`, `$focus()`, `$reset()`, and `$ask()`) for
+  explaining findings in detail and filtering trajectories in natural
+  language without SQL or database dependencies.
+
+- [`scans_tools()`](https://jameshwade.github.io/scans/reference/scans_tools.md)
+  gains `scans_explain_finding` to retrieve a finding’s complete bounded
+  evidence packet (cited and surrounding events, scanner assessment and
+  settings, cohort prevalence, evaluations, and capture losses) in one
+  call.
+
+- [`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)’s
+  optional Ask tab gains `scans_explain_finding`,
+  `scans_update_dashboard` / `scans_reset_dashboard` for
+  natural-language cohort filtering with an active filter banner and
+  reset control, a data-aware greeting, and per-finding and
+  active-pattern Explain buttons.
+
 - New article “Write and validate a domain-specific scanner”, with two
   example scanners and reviewed fixture cases in `inst/examples/`.
   [`scans_app_connect()`](https://jameshwade.github.io/scans/reference/scans_app_connect.md)

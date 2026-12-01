@@ -34,6 +34,7 @@
 <url><loc>https://jameshwade.github.io/scans/reference/investigation_files.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/investigation_report.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/investigation_snapshot.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/is_scans_chat.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/measure_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/pair_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/read_connect_traces.html</loc></url>
@@ -49,6 +50,12 @@
 <url><loc>https://jameshwade.github.io/scans/reference/scans_annotations.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_app.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_app_connect.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_chat.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_chat_app.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_chat_prompts.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_monitor.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_monitor_connect.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_monitor_thresholds.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_tools.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/summarize_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/trajectory_accessors.html</loc></url>
