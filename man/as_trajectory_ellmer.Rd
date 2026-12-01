@@ -26,7 +26,9 @@ turn.}
 \item{trajectory_id}{A bundle-unique trajectory ID. When \code{NULL}, the adapter
 uses the deterministic snapshot-local ID \code{"trajectory-000001"}.}
 
-\item{run_id, source_id, task_id, sample_id}{Optional correlation identities.}
+\item{run_id, source_id, task_id, sample_id}{Optional correlation identities.
+For a \code{Chat} with a non-empty \code{conversation_id}, \code{source_id} defaults to
+that value when omitted.}
 
 \item{source_uri}{An optional source locator. Credentials, query parameters,
 and fragments are removed.}
@@ -66,10 +68,13 @@ classes produce a namespaced custom event containing their sanitized
 properties. A loss is recorded only for properties that cannot be retained
 exactly.
 
-Ellmer does not provide stable IDs for chats, turns, or content blocks. The
-adapter therefore generates fixed-width IDs from source order. Re-converting
-an unchanged snapshot produces the same IDs, while inserting or reordering
-turns or content may change them.
+Ellmer does not provide stable IDs for turns or content blocks. The adapter
+therefore generates fixed-width IDs from source order. Re-converting an
+unchanged snapshot produces the same IDs, while inserting or reordering turns
+or content may change them. When a \code{Chat} records a non-empty
+\code{conversation_id} (for example from shinychat or ellmer OTel correlation), it
+is retained in \code{metadata$conversation_id} and used as the default \code{source_id}
+when \code{source_id} is \code{NULL}, matching \code{\link[=as_trajectory_otel]{as_trajectory_otel()}}.
 }
 \examples{
 if (rlang::is_installed("ellmer", version = "0.5.0")) {

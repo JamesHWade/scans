@@ -17,16 +17,21 @@
 #' properties. A loss is recorded only for properties that cannot be retained
 #' exactly.
 #'
-#' Ellmer does not provide stable IDs for chats, turns, or content blocks. The
-#' adapter therefore generates fixed-width IDs from source order. Re-converting
-#' an unchanged snapshot produces the same IDs, while inserting or reordering
-#' turns or content may change them.
+#' Ellmer does not provide stable IDs for turns or content blocks. The adapter
+#' therefore generates fixed-width IDs from source order. Re-converting an
+#' unchanged snapshot produces the same IDs, while inserting or reordering turns
+#' or content may change them. When a `Chat` records a non-empty
+#' `conversation_id` (for example from shinychat or ellmer OTel correlation), it
+#' is retained in `metadata$conversation_id` and used as the default `source_id`
+#' when `source_id` is `NULL`, matching [as_trajectory_otel()].
 #'
 #' @param x A completed ellmer `Chat`, a list of ellmer turns, or one ellmer
 #'   turn.
 #' @param trajectory_id A bundle-unique trajectory ID. When `NULL`, the adapter
 #'   uses the deterministic snapshot-local ID `"trajectory-000001"`.
 #' @param run_id,source_id,task_id,sample_id Optional correlation identities.
+#'   For a `Chat` with a non-empty `conversation_id`, `source_id` defaults to
+#'   that value when omitted.
 #' @param source_uri An optional source locator. Credentials, query parameters,
 #'   and fragments are removed.
 #' @param epoch An optional positive evaluation epoch.
@@ -98,6 +103,22 @@ as_trajectory_ellmer <- function(
   }
 
   ids <- trajectory_ids(trajectory_id)
+  conv_losses <- list()
+  if (!is.null(source$conversation_id)) {
+    sanitized_conv <- trajectory_sanitize_text(
+      source$conversation_id,
+      "conversation_id",
+      ids
+    )
+    conv_losses <- sanitized_conv$losses
+    conv_id <- sanitized_conv$value
+    if (!length(conv_losses) && !is.na(conv_id) && nzchar(trimws(conv_id))) {
+      if (is.na(source_id)) {
+        source_id <- conv_id
+      }
+      metadata$conversation_id <- conv_id
+    }
+  }
   metadata$ellmer_version <- as.character(utils::packageVersion("ellmer"))
   metadata$source_class <- source$source_class
   safe_metadata <- trajectory_sanitize_metadata(metadata, "metadata", ids)
@@ -105,6 +126,7 @@ as_trajectory_ellmer <- function(
 
   tables <- ellmer_turn_tables(source$turns, trajectory_id, call)
   losses <- c(
+    conv_losses,
     safe_metadata$losses,
     safe_uri$losses,
     tables$losses
@@ -152,14 +174,17 @@ ellmer_source_turns <- function(x, include_system_prompt, call) {
     )
     model <- tryCatch(x$get_model(), error = function(...) NULL)
     model <- ellmer_optional_string(model, "model", call)
+    conversation_id <- tryCatch(x$conversation_id, error = function(...) NULL)
     source_class <- "Chat"
   } else if (ellmer_is_turn(x)) {
     turns <- list(x)
     model <- NA_character_
+    conversation_id <- NULL
     source_class <- class(x)[[1L]]
   } else if (is.list(x)) {
     turns <- x
     model <- NA_character_
+    conversation_id <- NULL
     source_class <- "list"
   } else {
     scans_abort(
@@ -184,7 +209,12 @@ ellmer_source_turns <- function(x, include_system_prompt, call) {
       call = call
     )
   }
-  list(turns = turns, model = model, source_class = source_class)
+  list(
+    turns = turns,
+    model = model,
+    conversation_id = conversation_id,
+    source_class = source_class
+  )
 }
 
 ellmer_is_chat <- function(x) {

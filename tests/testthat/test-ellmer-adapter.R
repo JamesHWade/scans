@@ -454,3 +454,234 @@ test_that("tool results link only to an unambiguous earlier call", {
     rep(NA_character_, size %/% 2L)
   )
 })
+
+test_that("ellmer Chat retains conversation_id as default source_id and metadata", {
+  skip_if_not_installed("ellmer", "0.5.0")
+
+  chat <- ellmer_chat_fixture()
+  chat$conversation_id <- "conv-shinychat-42"
+
+  bundle <- as_trajectory(chat)
+  info <- trajectory_info(bundle)
+  expect_identical(info$source_id, "conv-shinychat-42")
+  expect_identical(info$metadata[[1L]]$conversation_id, "conv-shinychat-42")
+  expect_equal(nrow(trajectory_losses(bundle)), 0L)
+
+  # Explicit source_id takes precedence while metadata$conversation_id stays intact,
+  # and caller metadata keys (or partial-match prefixes) cannot shadow it.
+  overridden <- as_trajectory_ellmer(
+    chat,
+    source_id = "explicit-source",
+    metadata = list(conversation_id_label = "label", conversation_id = "other")
+  )
+  overridden_info <- trajectory_info(overridden)
+  expect_identical(overridden_info$source_id, "explicit-source")
+  expect_identical(
+    overridden_info$metadata[[1L]]$conversation_id,
+    "conv-shinychat-42"
+  )
+  expect_identical(
+    overridden_info$metadata[[1L]]$conversation_id_label,
+    "label"
+  )
+
+  # NULL or blank conversation_id leaves source_id and metadata unset.
+  plain <- as_trajectory(ellmer_chat_fixture())
+  expect_identical(trajectory_info(plain)$source_id, NA_character_)
+  expect_null(trajectory_info(plain)$metadata[[1L]]$conversation_id)
+
+  # Oversized conversation_id records an explicit loss instead of failing.
+  huge <- ellmer_chat_fixture()
+  huge$conversation_id <- strrep("a", 70000L)
+  huge_bundle <- as_trajectory(huge)
+  expect_identical(trajectory_info(huge_bundle)$source_id, NA_character_)
+  expect_in("conversation_id", trajectory_losses(huge_bundle)$field)
+  expect_in("truncated", trajectory_losses(huge_bundle)$reason)
+})
+
+test_that("ellmer tool results preserve plain-data @extra$graft metadata cleanly", {
+  skip_if_not_installed("ellmer", "0.5.0")
+
+  cases <- list(
+    accepted = list(
+      status = "accepted",
+      stream = "design",
+      purpose = "check_prior_decisions",
+      decision_id = "sha256:abc123",
+      selection_id = "sha256:def456",
+      root_refs = list(list(id = "art-1", revision = "rev-1")),
+      artifact_refs = list(
+        list(id = "art-1", revision = "rev-1"),
+        list(id = "art-2", revision = "rev-3")
+      ),
+      artifact_count = 2L,
+      text_bytes = 512L,
+      truncated = FALSE,
+      omitted_refs = list(),
+      omitted_count = 0L
+    ),
+    withdrawn = list(
+      status = "withdrawn",
+      stream = "design",
+      purpose = "check_prior_decisions",
+      decision_id = "sha256:old999",
+      selection_id = NULL,
+      root_refs = list(),
+      artifact_refs = list(),
+      artifact_count = 0L,
+      text_bytes = 0L,
+      truncated = FALSE,
+      omitted_refs = list(),
+      omitted_count = 0L
+    ),
+    missing = list(
+      status = "missing",
+      stream = "unknown-stream",
+      purpose = "check_prior_decisions",
+      decision_id = NULL,
+      selection_id = NULL,
+      root_refs = list(),
+      artifact_refs = list(),
+      artifact_count = 0L,
+      text_bytes = 0L,
+      truncated = FALSE,
+      omitted_refs = list(),
+      omitted_count = 0L
+    ),
+    truncated = list(
+      status = "accepted",
+      stream = "design",
+      purpose = "broad_recall",
+      decision_id = "sha256:abc123",
+      selection_id = "sha256:sel789",
+      root_refs = list(list(id = "art-1", revision = "rev-1")),
+      artifact_refs = list(list(id = "art-1", revision = "rev-1")),
+      artifact_count = 1L,
+      text_bytes = 4096L,
+      truncated = TRUE,
+      omitted_refs = list(list(id = "art-9", revision = "rev-2")),
+      omitted_count = 1L
+    )
+  )
+
+  turns <- list(ellmer::UserTurn(list(ellmer::ContentText("Recall memory"))))
+  for (i in seq_along(cases)) {
+    req <- ellmer::ContentToolRequest(
+      id = paste0("call-graft-", i),
+      name = "graft_recall",
+      arguments = list(stream = cases[[i]]$stream)
+    )
+    res <- ellmer::ContentToolResult(
+      value = sprintf("{\"status\":\"%s\"}", cases[[i]]$status),
+      extra = list(
+        graft = cases[[i]],
+        display = list(title = "Graft memory recall", markdown = "Summary")
+      ),
+      request = req
+    )
+    turns <- c(
+      turns,
+      list(ellmer::AssistantTurn(list(req)), ellmer::UserTurn(list(res)))
+    )
+  }
+  turns <- c(
+    turns,
+    list(ellmer::AssistantTurn(list(ellmer::ContentText("Done"))))
+  )
+
+  bundle <- as_trajectory_ellmer(turns)
+  expect_equal(nrow(trajectory_losses(bundle)), 0L)
+
+  events <- trajectory_events(bundle)
+  tool_results <- events[events$event_type == "tool_result", , drop = FALSE]
+  expect_equal(nrow(tool_results), 4L)
+  for (i in seq_along(cases)) {
+    expect_identical(tool_results$metadata[[i]]$graft, cases[[i]])
+    expect_identical(
+      tool_results$metadata[[i]]$display$title,
+      "Graft memory recall"
+    )
+  }
+
+  # Preserved identically across snapshot save/read round-trip.
+  path <- withr::local_tempfile(fileext = ".json")
+  snap <- investigation_snapshot(bundle, application = "Graft agent")
+  write_investigation(snap, path)
+  reopened <- read_investigation(path)
+  reopened_results <- trajectory_events(reopened$bundle)
+  reopened_results <- reopened_results[
+    reopened_results$event_type == "tool_result",
+    ,
+    drop = FALSE
+  ]
+  for (i in seq_along(cases)) {
+    expect_identical(reopened_results$metadata[[i]]$graft, cases[[i]])
+  }
+
+  # Decoupled custom scanner can diagnose Graft consultations over event$metadata$graft
+  # without adding built-in Graft scans to scan_registry().
+  graft_scanner <- scanner(
+    name = "graft_recall_issue",
+    description = "Flags Graft memory recalls that were withdrawn, missing, or truncated.",
+    required_evidence = "Recorded tool_result events carrying plain-data metadata$graft.",
+    severity = "warning",
+    version = "0.1.0",
+    fn = function(trajectory, settings) {
+      ev <- trajectory$events
+      rows <- ev[ev$event_type == "tool_result", , drop = FALSE]
+      is_graft <- vapply(
+        rows$metadata,
+        function(m) is.list(m) && is.list(m$graft),
+        logical(1)
+      )
+      rows <- rows[is_graft, , drop = FALSE]
+      if (nrow(rows) == 0L) {
+        return(scanner_unassessed(
+          "not_applicable",
+          "No Graft memory consultations were recorded."
+        ))
+      }
+      flagged <- vapply(
+        rows$metadata,
+        function(m) {
+          g <- m$graft
+          isTRUE(g$status %in% c("withdrawn", "missing")) || isTRUE(g$truncated)
+        },
+        logical(1)
+      )
+      if (!any(flagged)) {
+        return(scanner_findings())
+      }
+      bad <- rows[flagged, , drop = FALSE]
+      scanner_findings(
+        event_id = bad$event_id,
+        turn_id = bad$turn_id,
+        label = rep("Graft recall issue", nrow(bad)),
+        explanation = vapply(
+          bad$metadata,
+          function(m) {
+            g <- m$graft
+            if (isTRUE(g$truncated)) {
+              sprintf("Graft recall on stream '%s' was truncated.", g$stream)
+            } else {
+              sprintf(
+                "Graft recall on stream '%s' returned status '%s'.",
+                g$stream,
+                g$status
+              )
+            }
+          },
+          character(1)
+        )
+      )
+    }
+  )
+  assessed <- assess_trajectory_scans(
+    bundle,
+    scans = "graft_recall_issue",
+    scanners = list(graft_scanner)
+  )
+  expect_identical(assessed$assessments$status, "assessed_with_findings")
+  expect_equal(nrow(assessed$findings), 3L)
+  expect_identical(assessed$findings$event_id, tool_results$event_id[2:4])
+})

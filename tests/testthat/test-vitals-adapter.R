@@ -179,3 +179,51 @@ test_that("vitals source errors identify unsupported sample shapes", {
   invalid_chat$solver_chat[[1L]] <- "not a chat"
   expect_snapshot(error = TRUE, as_trajectory_vitals(invalid_chat))
 })
+
+test_that("vitals retains solver_chat conversation_id and @extra$graft metadata", {
+  skip_if_not_installed("ellmer", "0.5.0")
+
+  req <- ellmer::ContentToolRequest(
+    "call-graft-1",
+    "graft_recall",
+    list(stream = "design")
+  )
+  graft_meta <- list(
+    status = "accepted",
+    stream = "design",
+    purpose = "check",
+    decision_id = "sha256:abc123",
+    selection_id = NULL,
+    root_refs = list(list(id = "art-1", revision = "rev-1")),
+    artifact_refs = list(list(id = "art-1", revision = "rev-1")),
+    artifact_count = 1L,
+    text_bytes = 128L,
+    truncated = FALSE,
+    omitted_refs = list(),
+    omitted_count = 0L
+  )
+  chat <- ellmer_chat_fixture()
+  chat$conversation_id <- "conv-vitals-7"
+  chat$set_turns(list(
+    ellmer::UserTurn(list(ellmer::ContentText("Recall design"))),
+    ellmer::AssistantTurn(list(req)),
+    ellmer::UserTurn(list(ellmer::ContentToolResult(
+      value = "{\"status\":\"accepted\"}",
+      extra = list(graft = graft_meta),
+      request = req
+    ))),
+    ellmer::AssistantTurn(list(ellmer::ContentText("Done")))
+  ))
+
+  samples <- vitals_samples_fixture()[1L, , drop = FALSE]
+  samples$solver_chat <- list(chat)
+  bundle <- as_trajectory_vitals(samples)
+
+  info <- trajectory_info(bundle)
+  expect_identical(info$source_id, "sample-a")
+  expect_identical(info$metadata[[1L]]$conversation_id, "conv-vitals-7")
+
+  events <- trajectory_events(bundle)
+  tr <- events[events$event_type == "tool_result", , drop = FALSE]
+  expect_identical(tr$metadata[[1L]]$graft, graft_meta)
+})

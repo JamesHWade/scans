@@ -154,10 +154,10 @@ and shinychat 0.5.0 installed, a `Chat` whose turns went through
 shinychat does on save and restore, converts with `as_trajectory()` to the
 same events as the original turns, with no losses. The titling prompt at the
 pin and on `main` (`R/chat_history_title.R:1`) still begins with the text
-`as_trajectory_otel()` uses to set title calls aside. One gap in scans, not
-in shinychat: `as_trajectory_ellmer()` does not retain `Chat$conversation_id`,
-so a trajectory read from the client cannot yet be joined to the OTel
-conversation or a future shinychat record by that ID.
+`as_trajectory_otel()` uses to set title calls aside. `as_trajectory_ellmer()`
+now retains a non-empty `Chat$conversation_id` in `metadata$conversation_id`
+and as the default `source_id`, allowing a client snapshot to join to OTel
+conversations by `gen_ai.conversation.id`.
 
 The integration path is unchanged:
 
