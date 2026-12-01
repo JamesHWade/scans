@@ -31,6 +31,13 @@ reference:
   - scans_annotations
   - scans_app
   - scans_app_connect
+  - scans_chat
+  - scans_chat_app
+  - scans_chat_prompts
+  - is_scans_chat
+  - scans_monitor
+  - scans_monitor_connect
+  - scans_monitor_thresholds
   - scans_tools
 
 - title: Saved investigations

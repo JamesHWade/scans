@@ -1,6 +1,6 @@
 #' Create tools for exploring retained trajectories
 #'
-#' `scans_tools()` creates eight read-only ellmer tools backed by deterministic
+#' `scans_tools()` creates nine read-only ellmer tools backed by deterministic
 #' scans queries. The tools inspect a fixed copy of the supplied evidence; they
 #' cannot fetch sources, replay recorded tools, execute R, or write reviews.
 #' Register the returned tools with an ellmer chat using `chat$set_tools()`.
@@ -39,8 +39,8 @@
 #'   with `content_offset` to retrieve subsequent slices.
 #' @returns A named list of ellmer tools: `scans_list_trajectories`,
 #'   `scans_summarize`, `scans_read_trajectory`, `scans_find_events`,
-#'   `scans_get_findings`, `scans_measure`, `scans_route_counts`, and
-#'   `scans_route_candidates`.
+#'   `scans_get_findings`, `scans_explain_finding`, `scans_measure`,
+#'   `scans_route_counts`, and `scans_route_candidates`.
 #' @export
 #' @examples
 #' if (rlang::is_installed("ellmer", version = "0.5.0")) {
@@ -120,7 +120,21 @@ scans_tools_context <- function(x, trajectory_ids = NULL, scanners = NULL) {
   )
 }
 
+scans_tools_char_array <- function(x) {
+  if (!is.list(x)) {
+    return(x)
+  }
+  if (length(x) == 0L) {
+    return(character())
+  }
+  if (all(vapply(x, rlang::is_string, logical(1)))) {
+    return(vapply(x, identity, character(1)))
+  }
+  x
+}
+
 scans_tools_ids <- function(ids, allowed) {
+  ids <- scans_tools_char_array(ids)
   if (!is.character(ids) || anyNA(ids) || !all(ids %in% allowed)) {
     scans_abort(
       "Trajectory identifiers must belong to the permitted scope.",
@@ -146,6 +160,13 @@ scans_tools_integer <- function(x, arg, min = 0L, max = .Machine$integer.max) {
     )
   }
   invisible(x)
+}
+
+scans_tools_blank_to_null <- function(x) {
+  if (rlang::is_string(x) && !nzchar(trimws(x))) {
+    return(NULL)
+  }
+  x
 }
 
 scans_tools_string <- function(x, arg, nullable = FALSE) {
@@ -255,7 +276,7 @@ scans_tools_build <- function(
     if (is.null(requested)) {
       return(context$ids)
     }
-    scans_tools_ids(requested, context$ids)
+    requested <- scans_tools_ids(requested, context$ids)
     unique(requested)
   }
   endings <- scans_tools_run_endings(context$data$info)
@@ -270,6 +291,9 @@ scans_tools_build <- function(
     extra = list(),
     evidence = TRUE
   ) {
+    offset <- offset %||% 0L
+    limit <- limit %||% min(25L, max_rows)
+    content_offset <- content_offset %||% 0L
     scans_tools_integer(offset, "offset")
     scans_tools_integer(limit, "limit", 1L, max_rows)
     scans_tools_integer(content_offset, "content_offset")
@@ -339,6 +363,11 @@ scans_tools_build <- function(
     limit = min(25L, max_rows),
     content_offset = 0L
   ) {
+    query <- query %||% ""
+    source <- scans_tools_blank_to_null(source)
+    status <- scans_tools_blank_to_null(status)
+    findings_only <- findings_only %||% FALSE
+    sort <- sort %||% "newest"
     scans_tools_string(query, "query")
     scans_tools_string(source, "source", TRUE)
     scans_tools_string(status, "status", TRUE)
@@ -403,6 +432,9 @@ scans_tools_build <- function(
     limit = min(50L, max_rows),
     content_offset = 0L
   ) {
+    table <- table %||% "events"
+    event_id <- scans_tools_blank_to_null(event_id)
+    limit <- limit %||% min(50L, max_rows)
     scans_tools_string(trajectory_id, "trajectory_id")
     table <- rlang::arg_match(table, c("events", "turns"))
     result <- rows_for(context$data[[table]], trajectory_id)
@@ -431,6 +463,12 @@ scans_tools_build <- function(
     limit = min(50L, max_rows),
     content_offset = 0L
   ) {
+    query <- query %||% ""
+    role <- scans_tools_blank_to_null(role)
+    event_type <- scans_tools_blank_to_null(event_type)
+    tool <- scans_tools_blank_to_null(tool)
+    status <- scans_tools_blank_to_null(status)
+    limit <- limit %||% min(50L, max_rows)
     scans_tools_string(query, "query")
     for (name in c("role", "event_type", "tool", "status")) {
       scans_tools_string(get(name), name, TRUE)
@@ -462,11 +500,12 @@ scans_tools_build <- function(
     limit = min(25L, max_rows),
     content_offset = 0L
   ) {
+    table <- table %||% "findings"
     table <- rlang::arg_match(table, c("findings", "assessments"))
     result <- rows_for(context$data[[table]], trajectory_ids)
     if (!is.null(scans)) {
       scans <- scan_check_selection(
-        unlist(scans),
+        scans_tools_char_array(scans),
         rlang::current_env(),
         unique(context$data$assessments$scan)
       )
@@ -495,8 +534,10 @@ scans_tools_build <- function(
     limit = min(50L, max_rows),
     content_offset = 0L
   ) {
+    limit <- limit %||% min(50L, max_rows)
     result <- rows_for(context$data$measures, trajectory_ids)
     if (!is.null(measures)) {
+      measures <- scans_tools_char_array(measures)
       if (
         !is.character(measures) ||
           anyNA(measures) ||
@@ -569,9 +610,13 @@ scans_tools_build <- function(
           query = string("Literal case-insensitive text search."),
           source = string("Exact source type."),
           status = string("Exact run status."),
-          findings_only = ellmer::type_boolean(required = FALSE),
+          findings_only = ellmer::type_boolean(
+            "If true, return only trajectories with at least one finding; defaults to false.",
+            required = FALSE
+          ),
           sort = ellmer::type_enum(
             unname(scans_app_sort_choices),
+            "Ordering for returned trajectories; defaults to 'newest'.",
             required = FALSE
           )
         ),
@@ -591,7 +636,11 @@ scans_tools_build <- function(
       c(
         list(
           trajectory_id = ellmer::type_string("Permitted trajectory ID."),
-          table = ellmer::type_enum(c("events", "turns"), required = FALSE),
+          table = ellmer::type_enum(
+            c("events", "turns"),
+            "Table to read ('events' or 'turns'); defaults to 'events'.",
+            required = FALSE
+          ),
           event_id = string("Read only this recorded event.")
         ),
         paging
@@ -622,6 +671,7 @@ scans_tools_build <- function(
           trajectory_ids = array("Optional narrower trajectory scope."),
           table = ellmer::type_enum(
             c("findings", "assessments"),
+            "Table to read ('findings' or 'assessments'); defaults to 'findings'.",
             required = FALSE
           ),
           scans = array(
@@ -648,6 +698,17 @@ scans_tools_build <- function(
   )
   c(
     tools,
+    scans_tools_explain(
+      context,
+      reply,
+      ids,
+      definition,
+      paging,
+      max_rows,
+      max_chars,
+      endings = endings,
+      on_evidence = on_evidence
+    ),
     scans_tools_routes(
       context,
       reply,

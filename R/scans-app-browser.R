@@ -350,6 +350,10 @@ scans_app_browser_server <- function(
     if (is.null(current)) {
       return(scans_app_source_error_ui(state$application()))
     }
-    scans_app_evidence_ui(current, state$selected())
+    scans_app_evidence_ui(
+      current,
+      state$selected(),
+      chat = !is.null(chat_factory)
+    )
   })
 }

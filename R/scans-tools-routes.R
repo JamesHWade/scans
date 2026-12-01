@@ -41,6 +41,7 @@ scans_tools_routes <- function(
     limit = min(25L, max_rows),
     content_offset = 0L
   ) {
+    by <- by %||% "overall"
     by <- rlang::arg_match(by, c("overall", "trajectory", "signature"))
     selected <- ids(trajectory_ids)
     result <- route_summary(context$bundle, by, selected, exchanges())
@@ -67,6 +68,9 @@ scans_tools_routes <- function(
     limit = min(25L, max_rows),
     content_offset = 0L
   ) {
+    min_exchanges <- min_exchanges %||% 2L
+    signature <- scans_tools_blank_to_null(signature)
+    basis <- scans_tools_blank_to_null(basis)
     scans_tools_string(signature, "signature", TRUE)
     if (!is.null(basis)) {
       basis <- rlang::arg_match(basis, c("provenance", "unclassified_source"))
@@ -95,13 +99,24 @@ scans_tools_routes <- function(
       return(reply(result, offset, limit, content_offset, extra = extra))
     }
     table$candidate_basis <- route_candidate_basis(table)
-    table <- table[
-      table$route_signature %in%
-        signature &
-        !is.na(table$candidate_basis) &
-        (is.null(basis) | table$candidate_basis %in% basis),
+    sig_rows <- table[
+      table$route_signature %in% signature & !is.na(table$candidate_basis),
+      ,
+      drop = FALSE
     ]
-    if (!nrow(table)) {
+    matched_rows <- if (is.null(basis)) {
+      sig_rows
+    } else {
+      sig_rows[sig_rows$candidate_basis %in% basis, , drop = FALSE]
+    }
+    if (!nrow(matched_rows)) {
+      if (!is.null(basis) && nrow(sig_rows) > 0L) {
+        actual <- unique(sig_rows$candidate_basis)
+        scans_abort(
+          "Route {.arg signature} {.val {signature}} exists under {.code basis = {.val {actual}}}, not {.val {basis}}. Omit {.arg basis} or use {.val {actual[[1L]]}}.",
+          class = "scans_error_tools_input"
+        )
+      }
       scans_abort(
         "{.arg signature} is not an exploratory route in the permitted scope.",
         class = "scans_error_tools_input"
@@ -109,7 +124,7 @@ scans_tools_routes <- function(
     }
     # Fields stay whole so reply() can slice them and honour content_offset.
     reply(
-      route_snippets(context$bundle, table, .Machine$integer.max),
+      route_snippets(context$bundle, matched_rows, .Machine$integer.max),
       offset,
       limit,
       content_offset,
@@ -133,6 +148,7 @@ scans_tools_routes <- function(
           ),
           by = ellmer::type_enum(
             c("overall", "trajectory", "signature"),
+            "Grouping level ('overall', 'trajectory', or 'signature'); defaults to 'overall'.",
             required = FALSE
           )
         ),
@@ -142,7 +158,7 @@ scans_tools_routes <- function(
     scans_route_candidates = definition(
       candidates,
       "scans_route_candidates",
-      "Rank recurring exploratory or fallback tool routes as measure-promotion candidates. Pass one returned signature to read its recorded tool inputs and outputs with evidence references. Captured SQL and R are never run.",
+      "Rank recurring exploratory or fallback tool routes as measure-promotion candidates. Pass one returned signature (and leave basis null unless matching its exact candidate_basis) to read recorded tool inputs and outputs with evidence references. Captured SQL and R are never run.",
       c(
         list(
           trajectory_ids = ellmer::type_array(
@@ -150,9 +166,12 @@ scans_tools_routes <- function(
             "Optional narrower trajectory scope.",
             required = FALSE
           ),
-          signature = string("Exact route signature to read evidence for."),
+          signature = string(
+            "Exact route_signature returned by a prior ranking call to read recorded evidence snippets."
+          ),
           basis = ellmer::type_enum(
             c("provenance", "unclassified_source"),
+            "Optional candidate basis filter: 'provenance' for commons provenance tags, or 'unclassified_source' for sources without provenance (such as OTel). Leave null when reading snippets for a returned signature.",
             required = FALSE
           ),
           min_exchanges = ellmer::type_integer(

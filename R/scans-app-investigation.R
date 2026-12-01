@@ -12,44 +12,51 @@ scans_app_investigation_start <- function() {
 
 # A comparison's sides are fixed, so it offers no opening of another
 # investigation (`open = FALSE`).
-scans_app_investigation_ui <- function(open = TRUE) {
+scans_app_investigation_panel <- function(open = TRUE) {
   max_bytes <- scans_app_investigation_max_bytes()
   limit <- if (identical(max_bytes, Inf)) {
     "Unlimited"
   } else {
     paste(format(max_bytes / 1024^2, trim = TRUE), "MiB")
   }
+  bslib::accordion_panel(
+    "Save or open",
+    shiny::actionButton(
+      "scans_app_save_investigation",
+      "Save visible trajectories",
+      class = "btn-sm btn-outline-primary mb-2",
+      width = "100%"
+    ),
+    if (open) {
+      shiny::fileInput(
+        "scans_app_open_investigation",
+        "Open an investigation",
+        accept = ".json",
+        width = "100%"
+      )
+    },
+    htmltools::tags$small(
+      class = "text-body-secondary d-block",
+      if (open) {
+        paste0(
+          "Files include selected retained content. Opening stays in this session. Upload limit: ",
+          limit,
+          "."
+        )
+      } else {
+        "Files include selected retained content."
+      }
+    )
+  )
+}
+
+scans_app_investigation_ui <- function(open = TRUE) {
   htmltools::div(
     class = "scans-app-investigation",
     bslib::accordion(
       open = FALSE,
-      bslib::accordion_panel(
-        "Save or open",
-        shiny::actionButton(
-          "scans_app_save_investigation",
-          "Save visible trajectories",
-          width = "100%"
-        ),
-        if (open) {
-          shiny::fileInput(
-            "scans_app_open_investigation",
-            "Open an investigation",
-            accept = ".json",
-            width = "100%"
-          )
-        },
-        htmltools::tags$small(
-          if (open) {
-            paste0(
-              "Files include selected retained content. Opening stays in this session. Upload limit: ",
-              limit,
-              "."
-            )
-          } else {
-            "Files include selected retained content."
-          }
-        )
-      )
+      class = "scans-app-options-accordion",
+      scans_app_investigation_panel(open = open)
     ),
     shiny::uiOutput("scans_app_investigation_status")
   )

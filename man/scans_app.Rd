@@ -134,8 +134,12 @@ and output shown as text and never executed.
 
 Supply \code{chat_factory} to enable an optional Ask tab beside Findings. It must
 return an ellmer chat configured with your chosen provider. Each session
-clones the client, clears its prior turns and tools, and registers only
-\code{\link[=scans_tools]{scans_tools()}}. Provider requests begin when the user submits a question.
+clones the client, clears its prior turns and tools, and registers
+\code{\link[=scans_tools]{scans_tools()}} (including \code{scans_explain_finding} for deep finding
+walkthroughs) plus \code{scans_update_dashboard} and \code{scans_reset_dashboard} for
+natural-language filtering of the visible cohort. Finding cards and active
+pattern filters also offer an Explain action that opens Ask with a focused
+question. Provider requests begin when the user submits a question.
 The permitted trajectories and snapshot are fixed at submission; browsing
 while a response streams cannot change them. Changing scope starts fresh
 model context while keeping earlier answers and drafts visible. Links in
@@ -144,7 +148,9 @@ Chat history and evidence references last only for the current session.
 The provider receives the submitted question and any retained evidence its
 tools read. Existing redactions remain intact; no new anonymization occurs.
 A recent shinychat with \code{page_chat_theme()} and
-\code{chat_server()$set_client()} is required for this surface.
+\code{chat_server()$set_client()} is required for this surface. For a standalone
+or embeddable \code{querychat}-style chatbot module outside \code{scans_app()}, see
+\code{\link[=scans_chat]{scans_chat()}} and \code{\link[=scans_chat_app]{scans_chat_app()}}.
 }
 
 \section{Saved investigations}{
