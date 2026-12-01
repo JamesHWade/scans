@@ -467,13 +467,22 @@ test_that("ellmer Chat retains conversation_id as default source_id and metadata
   expect_identical(info$metadata[[1L]]$conversation_id, "conv-shinychat-42")
   expect_equal(nrow(trajectory_losses(bundle)), 0L)
 
-  # Explicit source_id takes precedence while metadata$conversation_id stays intact.
-  overridden <- as_trajectory_ellmer(chat, source_id = "explicit-source")
+  # Explicit source_id takes precedence while metadata$conversation_id stays intact,
+  # and caller metadata keys (or partial-match prefixes) cannot shadow it.
+  overridden <- as_trajectory_ellmer(
+    chat,
+    source_id = "explicit-source",
+    metadata = list(conversation_id_label = "label", conversation_id = "other")
+  )
   overridden_info <- trajectory_info(overridden)
   expect_identical(overridden_info$source_id, "explicit-source")
   expect_identical(
     overridden_info$metadata[[1L]]$conversation_id,
     "conv-shinychat-42"
+  )
+  expect_identical(
+    overridden_info$metadata[[1L]]$conversation_id_label,
+    "label"
   )
 
   # NULL or blank conversation_id leaves source_id and metadata unset.

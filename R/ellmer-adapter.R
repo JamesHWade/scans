@@ -116,9 +116,7 @@ as_trajectory_ellmer <- function(
       if (is.na(source_id)) {
         source_id <- conv_id
       }
-      if (is.null(metadata$conversation_id)) {
-        metadata$conversation_id <- conv_id
-      }
+      metadata$conversation_id <- conv_id
     }
   }
   metadata$ellmer_version <- as.character(utils::packageVersion("ellmer"))
