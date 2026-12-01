@@ -88,7 +88,9 @@ uses the deterministic snapshot-local ID <code>"trajectory-000001"</code>.</p></
 
 
 <dt id="arg-run-id-source-id-task-id-sample-id">run_id, source_id, task_id, sample_id<a class="anchor" aria-label="anchor" href="#arg-run-id-source-id-task-id-sample-id"></a></dt>
-<dd><p>Optional correlation identities.</p></dd>
+<dd><p>Optional correlation identities.
+For a <code>Chat</code> with a non-empty <code>conversation_id</code>, <code>source_id</code> defaults to
+that value when omitted.</p></dd>
 
 
 <dt id="arg-source-uri">source_uri<a class="anchor" aria-label="anchor" href="#arg-source-uri"></a></dt>
@@ -135,10 +137,13 @@ externalized, sensitive named fields are redacted, and unknown content
 classes produce a namespaced custom event containing their sanitized
 properties. A loss is recorded only for properties that cannot be retained
 exactly.</p>
-<p>Ellmer does not provide stable IDs for chats, turns, or content blocks. The
-adapter therefore generates fixed-width IDs from source order. Re-converting
-an unchanged snapshot produces the same IDs, while inserting or reordering
-turns or content may change them.</p>
+<p>Ellmer does not provide stable IDs for turns or content blocks. The adapter
+therefore generates fixed-width IDs from source order. Re-converting an
+unchanged snapshot produces the same IDs, while inserting or reordering turns
+or content may change them. When a <code>Chat</code> records a non-empty
+<code>conversation_id</code> (for example from shinychat or ellmer OTel correlation), it
+is retained in <code>metadata$conversation_id</code> and used as the default <code>source_id</code>
+when <code>source_id</code> is <code>NULL</code>, matching <code><a href="as_trajectory_otel.html">as_trajectory_otel()</a></code>.</p>
     </div>
 
     <div class="section level2">

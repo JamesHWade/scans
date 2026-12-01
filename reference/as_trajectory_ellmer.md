@@ -38,7 +38,8 @@ as_trajectory_ellmer(
 
 - run_id, source_id, task_id, sample_id:
 
-  Optional correlation identities.
+  Optional correlation identities. For a `Chat` with a non-empty
+  `conversation_id`, `source_id` defaults to that value when omitted.
 
 - source_uri:
 
@@ -87,10 +88,14 @@ unknown content classes produce a namespaced custom event containing
 their sanitized properties. A loss is recorded only for properties that
 cannot be retained exactly.
 
-Ellmer does not provide stable IDs for chats, turns, or content blocks.
-The adapter therefore generates fixed-width IDs from source order.
+Ellmer does not provide stable IDs for turns or content blocks. The
+adapter therefore generates fixed-width IDs from source order.
 Re-converting an unchanged snapshot produces the same IDs, while
-inserting or reordering turns or content may change them.
+inserting or reordering turns or content may change them. When a `Chat`
+records a non-empty `conversation_id` (for example from shinychat or
+ellmer OTel correlation), it is retained in `metadata$conversation_id`
+and used as the default `source_id` when `source_id` is `NULL`, matching
+[`as_trajectory_otel()`](https://jameshwade.github.io/scans/reference/as_trajectory_otel.md).
 
 ## Examples
 

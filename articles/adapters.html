@@ -126,11 +126,15 @@ an ambiguous match is left unlinked and reported by the
 <code>ambiguous_tool_correlation</code> scan rather than guessed.</p>
 <p>A shinychat app has no adapter of its own. Convert the
 <code>client</code> that <code><a href="https://posit-dev.github.io/shinychat/r/reference/chat_app.html" class="external-link">shinychat::chat_server()</a></code> returns,
-which is the ellmer <code>Chat</code>. When a user edits a message or
-switches branch, shinychat resets the client to the active path, so the
-trajectory holds what the model last saw and not the turns that were
-edited away. shinychat 0.5.0 has no public snapshot of those branches or
-of the displayed messages, so scans does not read them.</p>
+which is the ellmer <code>Chat</code> (its <code>conversation_id</code>
+is retained in <code>metadata$conversation_id</code> and as the default
+<code>source_id</code>, matching <code><a href="../reference/as_trajectory_otel.html">as_trajectory_otel()</a></code>).
+When a user edits a message or switches branch, shinychat resets the
+client to the active path, so the trajectory holds what the model last
+saw and not the turns that were edited away. shinychat 0.5.0 has no
+public snapshot of those branches or of the displayed messages, so scans
+does not read them; use <code><a href="../reference/as_trajectory_otel.html">as_trajectory_otel()</a></code> when
+multi-conversation or edited-branch spans are needed.</p>
 </div>
 <div class="section level2">
 <h2 id="opentelemetry-genai-spans">OpenTelemetry GenAI spans<a class="anchor" aria-label="anchor" href="#opentelemetry-genai-spans"></a>

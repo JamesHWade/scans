@@ -51,11 +51,16 @@ ambiguous match is left unlinked and reported by the
 
 A shinychat app has no adapter of its own. Convert the `client` that
 [`shinychat::chat_server()`](https://posit-dev.github.io/shinychat/r/reference/chat_app.html)
-returns, which is the ellmer `Chat`. When a user edits a message or
-switches branch, shinychat resets the client to the active path, so the
-trajectory holds what the model last saw and not the turns that were
-edited away. shinychat 0.5.0 has no public snapshot of those branches or
-of the displayed messages, so scans does not read them.
+returns, which is the ellmer `Chat` (its `conversation_id` is retained
+in `metadata$conversation_id` and as the default `source_id`, matching
+[`as_trajectory_otel()`](https://jameshwade.github.io/scans/reference/as_trajectory_otel.md)).
+When a user edits a message or switches branch, shinychat resets the
+client to the active path, so the trajectory holds what the model last
+saw and not the turns that were edited away. shinychat 0.5.0 has no
+public snapshot of those branches or of the displayed messages, so scans
+does not read them; use
+[`as_trajectory_otel()`](https://jameshwade.github.io/scans/reference/as_trajectory_otel.md)
+when multi-conversation or edited-branch spans are needed.
 
 ## OpenTelemetry GenAI spans
 

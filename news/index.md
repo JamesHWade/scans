@@ -2,6 +2,17 @@
 
 ## scans 0.0.0.9000
 
+- [`as_trajectory_ellmer()`](https://jameshwade.github.io/scans/reference/as_trajectory_ellmer.md)
+  now retains a non-empty `Chat$conversation_id` in
+  `metadata$conversation_id` and uses it as the default `source_id` when
+  `source_id` is omitted, matching
+  [`as_trajectory_otel()`](https://jameshwade.github.io/scans/reference/as_trajectory_otel.md)
+  for joining client snapshots with OpenTelemetry traces. Plain-data
+  `ContentToolResult@extra$graft` recall metadata is verified to pass
+  through `ellmer`, `deputy`, and `vitals` adapters and investigation
+  round-trips without losses
+  ([\#90](https://github.com/JamesHWade/scans/issues/90)).
+
 - New
   [`scans_monitor()`](https://jameshwade.github.io/scans/reference/scans_monitor.md),
   [`scans_monitor_connect()`](https://jameshwade.github.io/scans/reference/scans_monitor_connect.md),
