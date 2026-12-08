@@ -16,6 +16,7 @@ triage_trajectories(
   span_question = NULL,
   require_complete = character(),
   require_content = TRUE,
+  max_chars = NULL,
   budget = NULL,
   dry_run = FALSE
 )
@@ -50,6 +51,11 @@ trajectory locally before inference.}
 
 \item{require_content}{Logical; if \code{TRUE} (default), trajectories without
 recorded content text are excluded locally.}
+
+\item{max_chars}{Optional positive integer character limit passed to
+\code{\link[=quail_tables]{quail_tables()}} when rendering \code{transcript} (\code{32000L} by default) or
+\code{exchange_text} (\code{8000L} by default). Trajectories whose rendered record is
+truncated are excluded locally in \code{unassessed} with \code{insufficient_evidence}.}
 
 \item{budget}{Optional \code{\link[=scans_budget]{scans_budget()}}, overriding \code{backend$budget}.}
 

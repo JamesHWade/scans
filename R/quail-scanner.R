@@ -60,6 +60,11 @@
 #' @param severity `"warning"` or `"error"`.
 #' @param settings Optional named list of serializable user settings merged
 #'   with provenance metadata.
+#' @param max_chars Optional positive integer character limit passed to
+#'   [quail_tables()] when rendering `transcript` (`32000L` by default) or
+#'   `exchange_text` (`8000L` by default). Trajectories whose rendered record is
+#'   truncated are marked `insufficient_evidence` locally instead of being
+#'   scored on a prefix.
 #' @param budget Optional [scans_budget()], overriding `backend$budget`.
 #'
 #' @returns A `scans_quail_scanner` (inheriting from `scans_batch_scanner` and
@@ -107,6 +112,7 @@ quail_scanner <- function(
   version = "1",
   severity = "warning",
   settings = list(),
+  max_chars = NULL,
   budget = NULL
 ) {
   call <- rlang::caller_env()
@@ -151,6 +157,11 @@ quail_scanner <- function(
       call
     )
   }
+  if (!is.null(max_chars)) {
+    max_chars <- quail_check_pos_int(max_chars, "max_chars", call)
+  }
+  max_transcript_chars <- max_chars %||% 32000L
+  max_exchange_chars <- max_chars %||% 8000L
 
   active_budget <- budget %||% backend$budget
   if (!inherits(active_budget, "scans_budget")) {
@@ -243,6 +254,8 @@ quail_scanner <- function(
     extract_span = extract_span,
     span_question = span_question %||% description,
     sql = sql,
+    max_transcript_chars = max_transcript_chars,
+    max_exchange_chars = max_exchange_chars,
     finding_label = finding_label,
     finding_explanation = finding_explanation
   )
@@ -282,6 +295,9 @@ quail_scanner <- function(
     provenance$labels <- labels
     provenance$flag_labels <- flag_labels
   }
+  if (!is.null(max_chars)) {
+    provenance$max_chars <- max_chars
+  }
   merged_settings <- utils::modifyList(settings, provenance)
 
   gate <- quail_build_eligibility_fn(
@@ -291,8 +307,38 @@ quail_scanner <- function(
   )
 
   fn <- function(bundle, settings_arg) {
-    exported <- quail_tables(bundle, tables = spec$tables)
-    n_traj <- nrow(trajectory_info(bundle))
+    exported <- quail_tables(
+      bundle,
+      tables = spec$tables,
+      max_exchange_chars = spec$max_exchange_chars,
+      max_transcript_chars = spec$max_transcript_chars
+    )
+    runnable_ids <- trajectory_info(bundle)$trajectory_id
+    truncated_ids <- quail_truncated_trajectory_ids(exported)
+    unassessed_map <- list()
+    if (length(truncated_ids) > 0L) {
+      trunc_reason <- quail_truncation_reason(
+        spec$tables,
+        spec$max_transcript_chars,
+        spec$max_exchange_chars
+      )
+      unassessed_map <- stats::setNames(
+        lapply(truncated_ids, function(...) {
+          scanner_unassessed("insufficient_evidence", trunc_reason)
+        }),
+        truncated_ids
+      )
+      runnable_ids <- setdiff(runnable_ids, truncated_ids)
+      if (!length(runnable_ids)) {
+        return(scanner_batch_results(
+          findings = scanner_findings(),
+          unassessed = unassessed_map
+        ))
+      }
+      exported <- quail_subset_exported_tables(exported, runnable_ids)
+    }
+
+    n_traj <- length(runnable_ids)
     n_rows <- sum(vapply(exported, nrow, integer(1)))
     est_tokens <- quail_estimate_tokens(exported)
     scans_budget_check(active_budget, n_traj, n_rows, est_tokens)
@@ -302,7 +348,15 @@ quail_scanner <- function(
       spec$compiled_sql,
       budget = active_budget
     )
-    quail_rows_to_batch_results(raw, spec)
+    res <- quail_rows_to_batch_results(raw, spec)
+    if (length(unassessed_map) > 0L) {
+      return(scanner_batch_results(
+        findings = res$findings,
+        unassessed = unassessed_map,
+        failures = res$failures
+      ))
+    }
+    res
   }
 
   out <- batch_scanner(
@@ -756,6 +810,8 @@ quail_run_fused_scanners <- function(
         quail_backend_signature(item$quail_backend),
         item$quail_spec$target,
         item$quail_spec$where %||% "",
+        item$quail_spec$max_transcript_chars %||% 32000L,
+        item$quail_spec$max_exchange_chars %||% 8000L,
         sep = "\r"
       )
     },
@@ -794,6 +850,8 @@ quail_run_fused_scanners <- function(
 
     specs <- lapply(grp, `[[`, "quail_spec")
     compiled <- quail_compile_fused_sql(specs)
+    ref_max_exchange <- specs[[1L]]$max_exchange_chars %||% 8000L
+    ref_max_transcript <- specs[[1L]]$max_transcript_chars %||% 32000L
     sub_bundle <- scanner_subset_bundle(x, union_ids)
 
     tightest_budget <- scans_budget(
@@ -815,39 +873,91 @@ quail_run_fused_scanners <- function(
       timeout = min(vapply(grp, function(s) s$quail_budget$timeout, numeric(1)))
     )
 
-    raw_res <- tryCatch(
-      {
-        exported <- quail_tables(sub_bundle, tables = compiled$tables)
-        n_traj <- nrow(trajectory_info(sub_bundle))
-        n_rows <- sum(vapply(exported, nrow, integer(1)))
-        est_tokens <- quail_estimate_tokens(exported)
-        scans_budget_check(tightest_budget, n_traj, n_rows, est_tokens)
+    exported <- quail_tables(
+      sub_bundle,
+      tables = compiled$tables,
+      max_exchange_chars = ref_max_exchange,
+      max_transcript_chars = ref_max_transcript
+    )
+    truncated_ids <- quail_truncated_trajectory_ids(exported)
+    runnable_ids <- setdiff(union_ids, truncated_ids)
+    trunc_reason <- if (length(truncated_ids) > 0L) {
+      quail_truncation_reason(
+        compiled$tables,
+        ref_max_transcript,
+        ref_max_exchange
+      )
+    } else {
+      NULL
+    }
+
+    raw_res <- NULL
+    if (length(runnable_ids) > 0L) {
+      runnable_exported <- if (length(truncated_ids) > 0L) {
+        quail_subset_exported_tables(exported, runnable_ids)
+      } else {
+        exported
+      }
+      n_traj <- length(runnable_ids)
+      n_rows <- sum(vapply(runnable_exported, nrow, integer(1)))
+      est_tokens <- quail_estimate_tokens(runnable_exported)
+      within_budget <- tryCatch(
+        {
+          scans_budget_check(tightest_budget, n_traj, n_rows, est_tokens)
+          TRUE
+        },
+        scans_error_budget = function(cnd) FALSE
+      )
+      if (!within_budget) {
+        next
+      }
+
+      raw_res <- tryCatch(
         quail_execute(
           grp[[1L]]$quail_backend,
-          exported,
+          runnable_exported,
           compiled$sql,
           budget = tightest_budget
-        )
-      },
-      error = function(cnd) cnd
-    )
+        ),
+        error = function(cnd) cnd
+      )
+    }
 
     for (k in seq_along(grp)) {
       item <- grp[[k]]
-      if (inherits(raw_res, "error")) {
-        out[[item$name]] <- raw_res
-        next
-      }
       own_ids <- eligible_sets[[k]]
       if (!length(own_ids)) {
         out[[item$name]] <- scanner_batch_results()
+        next
+      }
+      own_truncated <- intersect(own_ids, truncated_ids)
+      own_runnable <- setdiff(own_ids, truncated_ids)
+      own_unassessed <- if (length(own_truncated) > 0L) {
+        stats::setNames(
+          lapply(own_truncated, function(...) {
+            scanner_unassessed("insufficient_evidence", trunc_reason)
+          }),
+          own_truncated
+        )
+      } else {
+        list()
+      }
+      if (!length(own_runnable)) {
+        out[[item$name]] <- scanner_batch_results(
+          findings = scanner_findings(),
+          unassessed = own_unassessed
+        )
+        next
+      }
+      if (inherits(raw_res, "error")) {
+        out[[item$name]] <- raw_res
         next
       }
       col_name <- paste0("scan_", k, "_val")
       own_rows <- if (
         is.data.frame(raw_res) && "trajectory_id" %in% names(raw_res)
       ) {
-        raw_res[raw_res$trajectory_id %in% own_ids, , drop = FALSE]
+        raw_res[raw_res$trajectory_id %in% own_runnable, , drop = FALSE]
       } else {
         raw_res
       }
@@ -859,8 +969,72 @@ quail_run_fused_scanners <- function(
         ),
         error = function(cnd) cnd
       )
-      out[[item$name]] <- parsed
+      if (inherits(parsed, "error") || !length(own_unassessed)) {
+        out[[item$name]] <- parsed
+      } else {
+        out[[item$name]] <- scanner_batch_results(
+          findings = parsed$findings,
+          unassessed = own_unassessed,
+          failures = parsed$failures
+        )
+      }
     }
   }
   out
+}
+
+quail_truncated_trajectory_ids <- function(exported) {
+  ids <- character()
+  for (tbl_name in intersect(c("transcripts", "exchanges"), names(exported))) {
+    tbl <- exported[[tbl_name]]
+    if (
+      is.data.frame(tbl) && all(c("trajectory_id", "truncated") %in% names(tbl))
+    ) {
+      mask <- !is.na(tbl$truncated) & as.logical(tbl$truncated)
+      if (any(mask)) {
+        tids <- as.character(tbl$trajectory_id[mask])
+        ids <- c(ids, tids[!is.na(tids) & nzchar(tids)])
+      }
+    }
+  }
+  unique(ids)
+}
+
+quail_subset_exported_tables <- function(exported, keep_ids) {
+  lapply(names(exported), function(nm) {
+    tbl <- exported[[nm]]
+    if (!is.data.frame(tbl) || !"trajectory_id" %in% names(tbl)) {
+      return(tbl)
+    }
+    keep <- if (identical(nm, "losses")) {
+      is.na(tbl$trajectory_id) | tbl$trajectory_id %in% keep_ids
+    } else {
+      tbl$trajectory_id %in% keep_ids
+    }
+    tbl[keep, , drop = FALSE]
+  }) |>
+    stats::setNames(names(exported))
+}
+
+quail_truncation_reason <- function(
+  tables,
+  max_transcript_chars = 32000L,
+  max_exchange_chars = 8000L
+) {
+  parts <- character()
+  if ("transcripts" %in% tables) {
+    parts <- c(parts, sprintf("transcript (%d chars)", max_transcript_chars))
+  }
+  if ("exchanges" %in% tables) {
+    parts <- c(parts, sprintf("exchange (%d chars)", max_exchange_chars))
+  }
+  limit_label <- if (length(parts)) {
+    paste(parts, collapse = " / ")
+  } else {
+    "character limit"
+  }
+  sprintf(
+    "Rendered model input exceeded the %s limit and was truncated; raise `max_chars` or target `assistant_content`.",
+    limit_label
+  )
 }

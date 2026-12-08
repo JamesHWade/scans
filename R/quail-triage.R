@@ -29,6 +29,10 @@
 #'   trajectory locally before inference.
 #' @param require_content Logical; if `TRUE` (default), trajectories without
 #'   recorded content text are excluded locally.
+#' @param max_chars Optional positive integer character limit passed to
+#'   [quail_tables()] when rendering `transcript` (`32000L` by default) or
+#'   `exchange_text` (`8000L` by default). Trajectories whose rendered record is
+#'   truncated are excluded locally in `unassessed` with `insufficient_evidence`.
 #' @param budget Optional [scans_budget()], overriding `backend$budget`.
 #' @param dry_run Logical; if `TRUE`, return a `scans_quail_plan` summary
 #'   (including `n_eligible` and `n_unassessed`) without calling `backend`.
@@ -62,6 +66,7 @@ triage_trajectories <- function(
   span_question = NULL,
   require_complete = character(),
   require_content = TRUE,
+  max_chars = NULL,
   budget = NULL,
   dry_run = FALSE
 ) {
@@ -139,6 +144,11 @@ triage_trajectories <- function(
       call = call
     )
   }
+  if (!is.null(max_chars)) {
+    max_chars <- quail_check_pos_int(max_chars, "max_chars", call)
+  }
+  max_transcript_chars <- max_chars %||% 32000L
+  max_exchange_chars <- max_chars %||% 8000L
   if (!dry_run) {
     quail_check_backend(backend, call = call)
   } else if (!is.null(backend)) {
@@ -234,7 +244,33 @@ triage_trajectories <- function(
   } else {
     scanner_subset_bundle(x, character())
   }
-  exported <- quail_tables(sub_bundle, tables = tgt$tables)
+  exported <- quail_tables(
+    sub_bundle,
+    tables = tgt$tables,
+    max_exchange_chars = max_exchange_chars,
+    max_transcript_chars = max_transcript_chars
+  )
+  truncated_ids <- quail_truncated_trajectory_ids(exported)
+  if (length(truncated_ids) > 0L) {
+    trunc_reason <- quail_truncation_reason(
+      tgt$tables,
+      max_transcript_chars,
+      max_exchange_chars
+    )
+    trunc_rows <- tibble::tibble(
+      trajectory_id = truncated_ids,
+      status = rep("insufficient_evidence", length(truncated_ids)),
+      reason = rep(trunc_reason, length(truncated_ids))
+    )
+    unassessed <- trajectory_bind_rows(list(unassessed, trunc_rows))
+    unassessed <- unassessed[
+      order(match(unassessed$trajectory_id, ids), method = "radix"),
+      ,
+      drop = FALSE
+    ]
+    eligible_ids <- setdiff(eligible_ids, truncated_ids)
+    exported <- quail_subset_exported_tables(exported, eligible_ids)
+  }
   n_traj <- length(eligible_ids)
   n_rows <- sum(vapply(exported, nrow, integer(1)))
   est_tokens <- quail_estimate_tokens(exported)

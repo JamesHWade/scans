@@ -486,10 +486,14 @@ views_render_events_xml <- function(events, include_tool_io = TRUE) {
         out <- c(out, txt)
       }
     } else if (etype %in% c("tool_call", "tool_result") && include_tool_io) {
+      val <- if ("value" %in% names(events)) events$value[[j]] else NULL
+      val_txt <- route_render(NA_character_, val)
       payload <- if (!is.na(txt) && nzchar(trimws(txt))) {
         txt
       } else if (!is.na(err) && nzchar(trimws(err))) {
         err
+      } else if (!is.na(val_txt) && nzchar(trimws(val_txt))) {
+        val_txt
       } else {
         ""
       }

@@ -172,3 +172,50 @@ test_that("trajectory views return typed empty tables on empty bundles", {
   expect_false(any(vapply(ex, is.list, logical(1))))
   expect_false(any(vapply(tr, is.list, logical(1))))
 })
+
+test_that("views serialize structured tool_call and tool_result values when text is NA", {
+  bundle <- TrajectoryBundle(
+    trajectories = tibble::tibble(
+      trajectory_id = "run-struct",
+      source_type = "ellmer",
+      status = "completed"
+    ),
+    turns = tibble::tibble(
+      trajectory_id = c("run-struct", "run-struct"),
+      turn_id = c("t-u", "t-a"),
+      turn_index = c(1L, 2L),
+      role = c("user", "assistant")
+    ),
+    events = tibble::tibble(
+      trajectory_id = rep("run-struct", 4L),
+      event_id = c("e1", "e2", "e3", "e4"),
+      event_index = 1:4,
+      turn_id = c("t-u", "t-a", "t-a", "t-a"),
+      event_type = c("content", "tool_call", "tool_result", "content"),
+      name = c(NA, "issue_refund", "issue_refund", NA),
+      call_id = c(NA, "c-9", "c-9", NA),
+      text = c(
+        "Please refund order 42.",
+        NA_character_,
+        NA_character_,
+        "Done."
+      ),
+      value = list(
+        NULL,
+        list(order_id = 42L, action = "refund"),
+        list(ok = FALSE, code = 500L),
+        NULL
+      ),
+      status = c(NA, "completed", "failed", NA),
+      error = c(NA, NA, NA, NA)
+    )
+  )
+
+  tr <- trajectory_transcripts(bundle)
+  ex <- trajectory_exchanges(bundle)
+
+  expect_match(tr$transcript[[1L]], '"order_id":42', fixed = TRUE)
+  expect_match(tr$transcript[[1L]], '"code":500', fixed = TRUE)
+  expect_match(ex$exchange_text[[1L]], '"order_id":42', fixed = TRUE)
+  expect_match(ex$exchange_text[[1L]], '"code":500', fixed = TRUE)
+})

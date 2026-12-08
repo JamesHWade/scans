@@ -27,6 +27,7 @@ quail_scanner(
   version = "1",
   severity = "warning",
   settings = list(),
+  max_chars = NULL,
   budget = NULL
 )
 }
@@ -94,6 +95,12 @@ recorded non-blank content text are marked \code{insufficient_evidence} locally.
 
 \item{settings}{Optional named list of serializable user settings merged
 with provenance metadata.}
+
+\item{max_chars}{Optional positive integer character limit passed to
+\code{\link[=quail_tables]{quail_tables()}} when rendering \code{transcript} (\code{32000L} by default) or
+\code{exchange_text} (\code{8000L} by default). Trajectories whose rendered record is
+truncated are marked \code{insufficient_evidence} locally instead of being
+scored on a prefix.}
 
 \item{budget}{Optional \code{\link[=scans_budget]{scans_budget()}}, overriding \code{backend$budget}.}
 }

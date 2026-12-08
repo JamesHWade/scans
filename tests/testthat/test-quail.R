@@ -827,3 +827,207 @@ test_that("triage_trajectories validates config arguments and rejects non-numeri
     class = "scans_error_quail_execution"
   )
 })
+
+test_that("quail scanners and triage mark truncated model inputs as insufficient_evidence", {
+  skip_if_not_installed("digest")
+
+  long_bundle <- TrajectoryBundle(
+    trajectories = tibble::tibble(
+      trajectory_id = c("short-run", "long-run"),
+      source_type = "manual",
+      status = "completed"
+    ),
+    turns = tibble::tibble(
+      trajectory_id = c("short-run", "short-run", "long-run", "long-run"),
+      turn_id = c("s1", "s2", "l1", "l2"),
+      turn_index = c(1L, 2L, 1L, 2L),
+      role = c("user", "assistant", "user", "assistant")
+    ),
+    events = tibble::tibble(
+      trajectory_id = c("short-run", "short-run", "long-run", "long-run"),
+      event_id = c("se1", "se2", "le1", "le2"),
+      event_index = c(1L, 2L, 1L, 2L),
+      turn_id = c("s1", "s2", "l1", "l2"),
+      event_type = "content",
+      text = c(
+        "Hi",
+        "Ok",
+        "Check",
+        paste(rep("long detail word", 15L), collapse = " ")
+      )
+    )
+  )
+
+  state <- new.env(parent = emptyenv())
+  state$seen_ids <- list()
+  backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tbl <- tables$transcripts %||% tables$exchanges
+      state$seen_ids[[length(state$seen_ids) + 1L]] <- tbl$trajectory_id
+      if (grepl("AS score\\b", sql)) {
+        return(tibble::tibble(trajectory_id = tbl$trajectory_id, score = 0.85))
+      }
+      if (grepl("scan_1_val", sql, fixed = TRUE)) {
+        return(tibble::tibble(
+          trajectory_id = tbl$trajectory_id,
+          scan_1_val = TRUE,
+          scan_2_val = 0.90
+        ))
+      }
+      tibble::tibble(
+        trajectory_id = tbl$trajectory_id,
+        ai_value = TRUE
+      )
+    }
+  )
+
+  s_single <- quail_scanner(
+    name = "trunc_single",
+    description = "Detects violation.",
+    required_evidence = "Transcript.",
+    backend = backend,
+    op = "if",
+    prompt = "Violation?",
+    target = "transcript",
+    max_chars = 150L
+  )
+  res_single <- assess_trajectory_scans(
+    long_bundle,
+    scans = "trunc_single",
+    scanners = s_single
+  )
+  expect_identical(state$seen_ids[[1L]], "short-run")
+  expect_identical(
+    res_single$assessments$status,
+    c("assessed_with_findings", "insufficient_evidence")
+  )
+  expect_match(
+    res_single$assessments$reason[[2L]],
+    "truncated",
+    ignore.case = TRUE
+  )
+
+  # Fused execution with two exchange-level scanners excludes long-run cleanly.
+  s_ex1 <- quail_scanner(
+    name = "trunc_fused_1",
+    description = "Fused check 1.",
+    required_evidence = "Exchange.",
+    backend = backend,
+    op = "if",
+    prompt = "Issue 1?",
+    target = "exchange",
+    max_chars = 150L
+  )
+  s_ex2 <- quail_scanner(
+    name = "trunc_fused_2",
+    description = "Fused check 2.",
+    required_evidence = "Exchange.",
+    backend = backend,
+    op = "score",
+    prompt = "Issue 2?",
+    target = "exchange",
+    threshold = 0.5,
+    max_chars = 150L
+  )
+  res_fused <- assess_trajectory_scans(
+    long_bundle,
+    scans = c("trunc_fused_1", "trunc_fused_2"),
+    scanners = list(s_ex1, s_ex2)
+  )
+  expect_identical(state$seen_ids[[2L]], "short-run")
+  expect_identical(
+    res_fused$assessments$status[
+      res_fused$assessments$trajectory_id == "long-run"
+    ],
+    c("insufficient_evidence", "insufficient_evidence")
+  )
+
+  # Triage excludes truncated trajectories in both dry_run and live execution.
+  plan <- triage_trajectories(
+    long_bundle,
+    criterion = "Violation?",
+    backend = backend,
+    target = "transcript",
+    max_chars = 150L,
+    dry_run = TRUE
+  )
+  expect_identical(plan$n_eligible, 1L)
+  expect_identical(plan$n_unassessed, 1L)
+
+  triaged <- triage_trajectories(
+    long_bundle,
+    criterion = "Violation?",
+    backend = backend,
+    target = "transcript",
+    max_chars = 150L
+  )
+  expect_identical(triaged$ranked$trajectory_id, "short-run")
+  expect_identical(triaged$unassessed$trajectory_id, "long-run")
+  expect_identical(triaged$unassessed$status, "insufficient_evidence")
+})
+
+test_that("quail fusion falls back to separate queries when combined union exceeds budget", {
+  skip_if_not_installed("digest")
+
+  bundle <- scanner_bundle_fixture()
+  state <- new.env(parent = emptyenv())
+  state$calls <- list()
+
+  backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-4b-fp8",
+    budget = scans_budget(max_trajectories = 1L),
+    transport = function(tables, sql, model, budget) {
+      tids <- tables$transcripts$trajectory_id
+      state$calls[[length(state$calls) + 1L]] <- list(tids = tids, sql = sql)
+      tibble::tibble(trajectory_id = tids, ai_value = TRUE)
+    }
+  )
+
+  s1 <- quail_scanner(
+    name = "budget_split_1",
+    description = "Eligible only for chat-hit.",
+    required_evidence = "Transcript.",
+    backend = backend,
+    op = "if",
+    prompt = "Question 1",
+    target = "transcript",
+    eligibility_fn = function(trajectory, settings) {
+      if (identical(trajectory$info$trajectory_id[[1L]], "chat-hit")) {
+        return(TRUE)
+      }
+      scanner_unassessed("not_applicable", "Only chat-hit.")
+    }
+  )
+  s2 <- quail_scanner(
+    name = "budget_split_2",
+    description = "Eligible only for chat-clean.",
+    required_evidence = "Transcript.",
+    backend = backend,
+    op = "if",
+    prompt = "Question 2",
+    target = "transcript",
+    eligibility_fn = function(trajectory, settings) {
+      if (identical(trajectory$info$trajectory_id[[1L]], "chat-clean")) {
+        return(TRUE)
+      }
+      scanner_unassessed("not_applicable", "Only chat-clean.")
+    }
+  )
+
+  assessed <- assess_trajectory_scans(
+    bundle,
+    scans = c("budget_split_1", "budget_split_2"),
+    scanners = list(s1, s2)
+  )
+
+  expect_length(state$calls, 2L)
+  expect_identical(state$calls[[1L]]$tids, "chat-hit")
+  expect_identical(state$calls[[2L]]$tids, "chat-clean")
+  expect_false(any(assessed$assessments$status == "execution_failure"))
+  expect_identical(
+    assessed$findings$trajectory_id,
+    c("chat-hit", "chat-clean")
+  )
+})
