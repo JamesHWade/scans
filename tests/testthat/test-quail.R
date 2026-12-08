@@ -1220,3 +1220,51 @@ test_that("quail async polling caps sleep and request timeout by remaining deadl
   expect_identical(state$polls, 1L)
   expect_lte(state$poll_timeouts_ms[[1L]], 250)
 })
+
+test_that("fused quail scanners fail instead of ignoring unknown trajectory_ids", {
+  skip_if_not_installed("digest")
+
+  bundle <- scanner_bundle_fixture()
+  bad_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tibble::tibble(
+        trajectory_id = "outside-scope",
+        scan_1_val = TRUE,
+        scan_2_val = TRUE
+      )
+    }
+  )
+
+  s1 <- quail_scanner(
+    name = "fused_bad_id_1",
+    description = "First check.",
+    required_evidence = "Transcript.",
+    backend = bad_backend,
+    op = "if",
+    prompt = "Q1?",
+    target = "transcript"
+  )
+  s2 <- quail_scanner(
+    name = "fused_bad_id_2",
+    description = "Second check.",
+    required_evidence = "Transcript.",
+    backend = bad_backend,
+    op = "if",
+    prompt = "Q2?",
+    target = "transcript"
+  )
+
+  res <- assess_trajectory_scans(
+    bundle,
+    scans = c("fused_bad_id_1", "fused_bad_id_2"),
+    scanners = list(s1, s2)
+  )
+  eligible_rows <- res$assessments[
+    res$assessments$trajectory_id %in% c("chat-hit", "chat-clean", "batch-job"),
+    ,
+    drop = FALSE
+  ]
+  expect_true(all(eligible_rows$status == "execution_failure"))
+  expect_identical(nrow(res$findings), 0L)
+})

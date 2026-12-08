@@ -981,6 +981,32 @@ quail_run_fused_scanners <- function(
         ),
         error = function(cnd) cnd
       )
+      if (
+        !inherits(raw_res, "error") &&
+          is.data.frame(raw_res) &&
+          nrow(raw_res) > 0L
+      ) {
+        if (!"trajectory_id" %in% names(raw_res)) {
+          raw_res <- tryCatch(
+            scans_abort(
+              "Fused Quail result is missing {.field trajectory_id}.",
+              class = "scans_error_quail_execution"
+            ),
+            error = function(cnd) cnd
+          )
+        } else {
+          ret_ids <- as.character(raw_res$trajectory_id)
+          if (any(is.na(ret_ids) | !(ret_ids %in% runnable_ids))) {
+            raw_res <- tryCatch(
+              scans_abort(
+                "Fused Quail result returned a {.field trajectory_id} outside the runnable scope.",
+                class = "scans_error_quail_execution"
+              ),
+              error = function(cnd) cnd
+            )
+          }
+        }
+      }
     }
 
     for (k in seq_along(grp)) {
