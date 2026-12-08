@@ -105,8 +105,24 @@ validate_scanner <- function(scanner, examples, unit = "evidence") {
     name <- scanner$name
     review_abort("No reviewed case targets the scanner {.val {name}}.")
   }
-  cases <- trajectory_bind_rows(lapply(rows, function(i) {
-    validate_scanner_case(scanner, examples, i, unit)
+  saved_list <- lapply(rows, function(i) {
+    item <- structure(examples$cases[[i]], class = "scans_review_case")
+    list(item = item, saved = review_evidence(item$evidence))
+  })
+  precomputed <- if (scanner_is_batch(scanner) && length(rows) > 1L) {
+    validate_scanner_batch(scanner, saved_list)
+  } else {
+    NULL
+  }
+  cases <- trajectory_bind_rows(lapply(seq_along(rows), function(k) {
+    validate_scanner_case(
+      scanner,
+      examples,
+      rows[[k]],
+      unit,
+      saved = saved_list[[k]]$saved,
+      rerun_result = if (!is.null(precomputed)) precomputed[[k]] else NULL
+    )
   }))
   list(
     summary = trajectory_bind_rows(lapply(
@@ -119,9 +135,120 @@ validate_scanner <- function(scanner, examples, unit = "evidence") {
   )
 }
 
-validate_scanner_case <- function(scanner, examples, i, unit) {
+validate_scanner_batch <- function(scanner, saved_list) {
+  n <- length(saved_list)
+  trajs <- vector("list", n)
+  turns_list <- vector("list", n)
+  events_list <- vector("list", n)
+  evals_list <- vector("list", n)
+  losses_list <- vector("list", n)
+  prefixes <- sprintf("validate-case-%06d/", seq_len(n))
+  synthetic_ids <- character(n)
+
+  add_prefix <- function(vec, prefix) {
+    out <- vec
+    keep <- !is.na(out)
+    out[keep] <- paste0(prefix, out[keep])
+    out
+  }
+  strip_prefix <- function(vec, prefix) {
+    out <- vec
+    keep <- !is.na(out) & startsWith(out, prefix)
+    out[keep] <- substr(out[keep], nchar(prefix) + 1L, nchar(out[keep]))
+    out
+  }
+
+  for (k in seq_len(n)) {
+    bundle <- saved_list[[k]]$saved$bundle
+    prefix <- prefixes[[k]]
+    tr <- trajectory_info(bundle)
+    tu <- trajectory_turns(bundle)
+    ev <- trajectory_events(bundle)
+    el <- trajectory_evaluations(bundle)
+    lo <- trajectory_losses(bundle)
+
+    orig_tid <- tr$trajectory_id[[1L]]
+    syn_tid <- paste0(prefix, orig_tid)
+    synthetic_ids[[k]] <- syn_tid
+
+    tr$trajectory_id <- syn_tid
+    tr$parent_trajectory_id <- NA_character_
+    tu$trajectory_id <- add_prefix(tu$trajectory_id, prefix)
+    tu$turn_id <- add_prefix(tu$turn_id, prefix)
+    ev$trajectory_id <- add_prefix(ev$trajectory_id, prefix)
+    ev$event_id <- add_prefix(ev$event_id, prefix)
+    ev$turn_id <- add_prefix(ev$turn_id, prefix)
+    ev$parent_event_id <- add_prefix(ev$parent_event_id, prefix)
+    el$trajectory_id <- add_prefix(el$trajectory_id, prefix)
+    el$evaluation_id <- add_prefix(el$evaluation_id, prefix)
+
+    if (nrow(lo) > 0L) {
+      unassigned <- is.na(lo$trajectory_id) &
+        is.na(lo$turn_id) &
+        is.na(lo$event_id)
+      lo$trajectory_id <- add_prefix(lo$trajectory_id, prefix)
+      lo$turn_id <- add_prefix(lo$turn_id, prefix)
+      lo$event_id <- add_prefix(lo$event_id, prefix)
+      lo$trajectory_id[unassigned] <- syn_tid
+    }
+
+    trajs[[k]] <- tr
+    turns_list[[k]] <- tu
+    events_list[[k]] <- ev
+    evals_list[[k]] <- el
+    losses_list[[k]] <- lo
+  }
+
+  combined <- TrajectoryBundle(
+    trajectory_bind_rows(trajs),
+    trajectory_bind_rows(turns_list),
+    trajectory_bind_rows(events_list),
+    evaluations = trajectory_bind_rows(evals_list),
+    losses = trajectory_bind_rows(losses_list)
+  )
+  batch_res <- assess_trajectory_scans(
+    combined,
+    scan_id = "rerun",
+    scans = scanner$name,
+    scanners = scanner
+  )
+
+  lapply(seq_len(n), function(k) {
+    syn_tid <- synthetic_ids[[k]]
+    prefix <- prefixes[[k]]
+    f <- batch_res$findings[
+      batch_res$findings$trajectory_id == syn_tid,
+      ,
+      drop = FALSE
+    ]
+    if (nrow(f) > 0L) {
+      f$trajectory_id <- strip_prefix(f$trajectory_id, prefix)
+      f$turn_id <- strip_prefix(f$turn_id, prefix)
+      f$event_id <- strip_prefix(f$event_id, prefix)
+      f$event_ids <- lapply(f$event_ids, strip_prefix, prefix = prefix)
+    }
+    a <- batch_res$assessments[
+      batch_res$assessments$trajectory_id == syn_tid,
+      ,
+      drop = FALSE
+    ]
+    if (nrow(a) > 0L) {
+      a$trajectory_id <- strip_prefix(a$trajectory_id, prefix)
+    }
+    list(findings = f, assessments = a)
+  })
+}
+
+validate_scanner_case <- function(
+  scanner,
+  examples,
+  i,
+  unit,
+  saved = NULL,
+  rerun_result = NULL
+) {
   item <- structure(examples$cases[[i]], class = "scans_review_case")
-  saved <- review_evidence(item$evidence)
+  saved <- saved %||% review_evidence(item$evidence)
   status <- review_status(item)
   judgment <- status$status
   reviewed <- if (judgment %in% c("confirmed", "missed")) {
@@ -131,12 +258,13 @@ validate_scanner_case <- function(scanner, examples, i, unit) {
   } else {
     NA_character_
   }
-  result <- assess_trajectory_scans(
-    saved$bundle,
-    scan_id = "rerun",
-    scans = scanner$name,
-    scanners = scanner
-  )
+  result <- rerun_result %||%
+    assess_trajectory_scans(
+      saved$bundle,
+      scan_id = "rerun",
+      scans = scanner$name,
+      scanners = scanner
+    )
   assessment <- result$assessments$status[[1L]]
   assessed <- assessment %in%
     c("assessed_with_findings", "assessed_no_findings")

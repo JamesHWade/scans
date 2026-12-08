@@ -57,7 +57,8 @@ scans_app_server <- function(
         state$scan_config,
         selected_trajectory_id,
         rescan_investigation,
-        opened_investigation
+        opened_investigation,
+        custom_scanners = custom_scanners
       )
     }
     state$review_cases <- review_state$cases

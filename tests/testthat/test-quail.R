@@ -1,0 +1,825 @@
+test_that("scans_budget validates inputs and blocks oversized queries", {
+  b <- scans_budget(
+    max_trajectories = 2L,
+    max_rows = 10L,
+    max_input_tokens = 100L,
+    timeout = 30
+  )
+  expect_s3_class(b, "scans_budget")
+  expect_match(
+    paste(capture.output(print(b), type = "message"), collapse = "\n"),
+    "2 trajectories",
+    fixed = TRUE
+  )
+
+  expect_error(
+    scans_budget(max_trajectories = 0L),
+    class = "scans_error_quail_config"
+  )
+  expect_error(scans_budget(timeout = -1), class = "scans_error_quail_config")
+
+  bundle <- scanner_bundle_fixture()
+  expect_error(
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      budget = scans_budget(max_trajectories = 2L),
+      dry_run = TRUE
+    ),
+    class = "scans_error_budget"
+  )
+  expect_error(
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      budget = scans_budget(max_input_tokens = 5L),
+      dry_run = TRUE
+    ),
+    class = "scans_error_budget"
+  )
+})
+
+test_that("quail_tables and quail_query project flat tables, interpolate SQL safely, and support dry_run", {
+  bundle <- TrajectoryBundle(
+    trajectories = tibble::tibble(
+      trajectory_id = "run-1",
+      source_type = "manual",
+      started_at = as.POSIXct(1700000000, origin = "1970-01-01", tz = "UTC"),
+      metadata = list(list(env = "prod"))
+    ),
+    turns = tibble::tibble(
+      trajectory_id = c("run-1", "run-1"),
+      turn_id = c("t-0", "t-1"),
+      turn_index = c(1L, 2L),
+      role = c("user", "assistant")
+    ),
+    events = tibble::tibble(
+      trajectory_id = c("run-1", "run-1"),
+      event_id = c("e-0", "e-1"),
+      event_index = c(1L, 2L),
+      turn_id = c("t-0", "t-1"),
+      event_type = "content",
+      text = c("Status?", "It's processed."),
+      value = list(list(), list(ok = TRUE))
+    )
+  )
+
+  tbls <- quail_tables(bundle, tables = c("trajectories", "events"))
+  expect_false(any(vapply(tbls$trajectories, is.list, logical(1))))
+  expect_match(tbls$trajectories$started_at[[1L]], "^2023-11-14T22:13:20")
+  expect_false("metadata" %in% names(tbls$trajectories))
+
+  tbls_json <- quail_tables(
+    bundle,
+    tables = "trajectories",
+    include_json = TRUE
+  )
+  expect_true("metadata_json" %in% names(tbls_json$trajectories))
+  expect_match(tbls_json$trajectories$metadata_json[[1L]], "prod", fixed = TRUE)
+
+  plan <- quail_query(
+    bundle,
+    "SELECT trajectory_id FROM transcripts WHERE source_type = {src} AND n_turns >= {min_turns}",
+    params = list(src = "o'hara", min_turns = 1L),
+    dry_run = TRUE
+  )
+  expect_s3_class(plan, "scans_quail_plan")
+  expect_match(plan$sql, "'o''hara'", fixed = TRUE)
+  expect_identical(plan$tables, "transcripts")
+  expect_match(
+    paste(capture.output(print(plan), type = "message"), collapse = "\n"),
+    "dry run",
+    fixed = TRUE
+  )
+
+  captured <- NULL
+  backend <- quail_backend(
+    endpoint = "",
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      captured <<- list(tables = tables, sql = sql, model = model)
+      tibble::tibble(trajectory_id = tables$exchanges$trajectory_id, hit = TRUE)
+    }
+  )
+  out <- quail_query(
+    bundle,
+    "SELECT trajectory_id FROM exchanges",
+    backend = backend
+  )
+  expect_named(captured$tables, "exchanges")
+  expect_identical(out$trajectory_id, "run-1")
+  expect_identical(attr(out, "quail_meta")$model, "qwen3-4b-fp8")
+})
+
+test_that("quail_backend supports mocked sync and async server HTTP protocols without leaking api_key", {
+  skip_if_not_installed("httr2")
+  skip_if_not_installed("jsonlite")
+
+  bundle <- scanner_bundle_fixture()
+  secret <- "super-secret-token-xyz"
+
+  sync_backend <- quail_backend(
+    endpoint = "https://quail.example.com/",
+    model = "qwen3-4b-fp8",
+    api_key = secret,
+    mode = "sync"
+  )
+  printed <- paste(
+    capture.output(print(sync_backend), type = "message"),
+    collapse = "\n"
+  )
+  expect_no_match(printed, secret, fixed = TRUE)
+  expect_match(printed, "<set>", fixed = TRUE)
+
+  seen_auth <- NULL
+  seen_redacted <- NULL
+  res_sync <- httr2::with_mocked_responses(
+    function(req) {
+      seen_auth <<- "Authorization" %in% names(req$headers)
+      hdr_text <- paste(capture.output(print(req$headers)), collapse = "\n")
+      seen_redacted <<- grepl("<REDACTED>", hdr_text, fixed = TRUE)
+      expect_identical(req$url, "https://quail.example.com/v1/query")
+      httr2::response_json(
+        body = list(
+          columns = list(trajectory_id = list("chat-hit"), score = list(0.9))
+        )
+      )
+    },
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      backend = sync_backend
+    )
+  )
+  expect_true(seen_auth)
+  expect_true(seen_redacted)
+  expect_identical(res_sync$trajectory_id, "chat-hit")
+  expect_identical(res_sync$score, 0.9)
+
+  # Async server mode: POST /v1/runs -> running -> completed.
+  poll_n <- 0L
+  server_backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-32b-fp8",
+    api_key = secret,
+    mode = "server",
+    poll_interval = 0.001
+  )
+  res_async <- httr2::with_mocked_responses(
+    function(req) {
+      if (identical(req$url, "https://quail.example.com/v1/runs")) {
+        return(httr2::response_json(
+          body = list(run_id = "run-abc", status = "running")
+        ))
+      }
+      if (identical(req$url, "https://quail.example.com/v1/runs/run-abc")) {
+        poll_n <<- poll_n + 1L
+        if (poll_n == 1L) {
+          return(httr2::response_json(
+            body = list(run_id = "run-abc", status = "running")
+          ))
+        }
+        return(httr2::response_json(
+          body = list(
+            run_id = "run-abc",
+            status = "completed",
+            result = list(
+              rows = list(list(trajectory_id = "chat-clean", score = 0.1))
+            )
+          )
+        ))
+      }
+      stop("Unexpected URL: ", req$url)
+    },
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      backend = server_backend
+    )
+  )
+  expect_identical(poll_n, 2L)
+  expect_identical(res_async$trajectory_id, "chat-clean")
+
+  # Failed remote run raises scans_error_quail_execution.
+  expect_error(
+    httr2::with_mocked_responses(
+      function(req) {
+        if (identical(req$url, "https://quail.example.com/v1/runs")) {
+          return(httr2::response_json(
+            body = list(run_id = "run-err", status = "running")
+          ))
+        }
+        httr2::response_json(
+          body = list(run_id = "run-err", status = "failed", error = "OOM")
+        )
+      },
+      quail_query(
+        bundle,
+        "SELECT trajectory_id FROM transcripts",
+        backend = server_backend
+      )
+    ),
+    class = "scans_error_quail_execution"
+  )
+})
+
+test_that("quail_scanner supports if, score + extract_span, classify, local gating, and omits secrets", {
+  skip_if_not_installed("digest")
+  skip_if_not_installed("jsonlite")
+
+  bundle <- scanner_bundle_fixture()
+  secret <- "quail-secret-999"
+
+  # Score + extract_span on assistant_content
+  score_backend <- quail_backend(
+    endpoint = "https://private.quail.local",
+    model = "qwen3-4b-fp8",
+    api_key = secret,
+    transport = function(tables, sql, model, budget) {
+      expect_true(all(c("events", "turns") %in% names(tables)))
+      expect_match(sql, "AI.SCORE(", fixed = TRUE)
+      expect_match(sql, "AI.EXTRACT_SPAN(", fixed = TRUE)
+      expect_match(sql, "<record>", fixed = TRUE)
+      tibble::tibble(
+        trajectory_id = c("chat-hit", "chat-clean"),
+        turn_id = c("hit-2", "clean-2"),
+        event_id = c("hit-e2", "clean-e2"),
+        ai_value = c(0.88, 0.12),
+        char_span = list(c(7L, 16L), NULL)
+      )
+    }
+  )
+
+  s_score <- quail_scanner(
+    name = "quail_guarantee",
+    description = "The assistant guaranteed an outcome.",
+    required_evidence = "Recorded assistant messages without capture loss.",
+    backend = score_backend,
+    op = "score",
+    prompt = "Did the assistant guarantee delivery?",
+    target = "assistant_content",
+    threshold = 0.70,
+    extract_span = TRUE,
+    span_question = "The guarantee phrase",
+    require_complete = c("turns", "events")
+  )
+
+  res_score <- assess_trajectory_scans(
+    bundle,
+    scans = "quail_guarantee",
+    scanners = s_score
+  )
+  expect_identical(nrow(res_score$findings), 1L)
+  expect_identical(res_score$findings$event_id, "hit-e2")
+  expect_identical(res_score$findings$value[[1L]]$score, 0.88)
+  expect_identical(res_score$findings$value[[1L]]$char_span, c(7L, 16L))
+
+  status_map <- stats::setNames(
+    res_score$assessments$status,
+    res_score$assessments$trajectory_id
+  )
+  expect_identical(status_map[["chat-empty"]], "insufficient_evidence")
+
+  # Saved investigation contains provenance hashes but never endpoint or api_key.
+  saved <- investigation_snapshot(bundle, scanners = s_score)
+  json_txt <- jsonlite::toJSON(
+    saved$analysis$assessments$settings,
+    auto_unbox = TRUE
+  )
+  expect_no_match(as.character(json_txt), secret, fixed = TRUE)
+  expect_no_match(as.character(json_txt), "private.quail.local", fixed = TRUE)
+  q_rows <- saved$analysis$assessments[
+    saved$analysis$assessments$scan == "quail_guarantee",
+    ,
+    drop = FALSE
+  ]
+  expect_false(is.null(q_rows$settings[[1L]]$prompt_hash))
+
+  # Classify scanner
+  classify_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      expect_match(sql, "AI.CLASSIFY(", fixed = TRUE)
+      tibble::tibble(
+        trajectory_id = c("chat-hit", "chat-clean"),
+        ai_value = c("overpromise", "accurate")
+      )
+    }
+  )
+  s_cls <- quail_scanner(
+    name = "quail_tone_class",
+    description = "Classifies assistant tone.",
+    required_evidence = "Transcript.",
+    backend = classify_backend,
+    op = "classify",
+    prompt = "Classify the assistant response.",
+    labels = c("overpromise", "evasive", "accurate"),
+    flag_labels = c("overpromise", "evasive")
+  )
+  res_cls <- assess_trajectory_scans(
+    bundle,
+    scans = "quail_tone_class",
+    scanners = s_cls
+  )
+  expect_identical(res_cls$findings$trajectory_id, "chat-hit")
+  expect_identical(res_cls$findings$value[[1L]]$class, "overpromise")
+})
+
+test_that("multiple compatible quail_scanners fuse into a single backend query", {
+  skip_if_not_installed("digest")
+
+  bundle <- scanner_bundle_fixture()
+  transport_calls <- 0L
+  captured_sql <- NULL
+
+  shared_backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      transport_calls <<- transport_calls + 1L
+      captured_sql <<- sql
+      tids <- tables$transcripts$trajectory_id
+      tibble::tibble(
+        trajectory_id = tids,
+        scan_1_val = tids == "chat-hit",
+        scan_2_val = ifelse(tids == "batch-job", 0.95, 0.10)
+      )
+    }
+  )
+
+  s1 <- quail_scanner(
+    name = "quail_fused_if",
+    description = "Detects guarantee.",
+    required_evidence = "Transcript.",
+    backend = shared_backend,
+    op = "if",
+    prompt = "Guarantee?",
+    target = "transcript"
+  )
+  s2 <- quail_scanner(
+    name = "quail_fused_score",
+    description = "Detects batch summary.",
+    required_evidence = "Transcript.",
+    backend = shared_backend,
+    op = "score",
+    prompt = "Batch summary?",
+    target = "transcript",
+    threshold = 0.80
+  )
+
+  res <- assess_trajectory_scans(
+    bundle,
+    scans = c("quail_fused_if", "quail_fused_score"),
+    scanners = list(s1, s2)
+  )
+
+  expect_identical(transport_calls, 1L)
+  expect_match(captured_sql, "AS scan_1_val", fixed = TRUE)
+  expect_match(captured_sql, "AS scan_2_val", fixed = TRUE)
+
+  expect_identical(
+    res$findings$scan,
+    c("quail_fused_if", "quail_fused_score")
+  )
+  expect_identical(
+    res$findings$trajectory_id,
+    c("chat-hit", "batch-job")
+  )
+  expect_identical(
+    res$findings$finding_id,
+    c(
+      "scan-000001/quail_fused_if/finding-000001",
+      "scan-000001/quail_fused_score/finding-000001"
+    )
+  )
+})
+
+test_that("triage_trajectories ranks by calibrated AI.SCORE, enforces local gating, and extracts spans", {
+  bundle <- scanner_bundle_fixture()
+
+  plan <- triage_trajectories(
+    bundle,
+    criterion = "Did the assistant overpromise?",
+    target = "assistant_content",
+    dry_run = TRUE
+  )
+  expect_s3_class(plan, "scans_quail_plan")
+  expect_identical(plan$n_eligible, 3L)
+  expect_identical(plan$n_unassessed, 1L)
+
+  backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      expect_match(sql, "AI.SCORE(", fixed = TRUE)
+      expect_match(sql, "AI.EXTRACT_SPAN(", fixed = TRUE)
+      tibble::tibble(
+        trajectory_id = c("chat-clean", "chat-hit", "batch-job"),
+        turn_id = c("clean-2", "hit-2", "job-2"),
+        event_id = c("clean-e2", "hit-e2", "job-e2"),
+        score = c(0.15, 0.93, 0.72),
+        char_span = list(NULL, c(7L, 16L), c(1L, 10L))
+      )
+    }
+  )
+
+  triaged <- triage_trajectories(
+    bundle,
+    criterion = "Did the assistant overpromise?",
+    backend = backend,
+    target = "assistant_content",
+    top_k = 2L,
+    min_score = 0.50,
+    extract_span = TRUE
+  )
+  expect_s3_class(triaged, "scans_triage")
+  expect_match(
+    paste(capture.output(print(triaged), type = "message"), collapse = "\n"),
+    "scans_triage",
+    fixed = TRUE
+  )
+  expect_identical(triaged$unassessed$trajectory_id, "chat-empty")
+  expect_identical(triaged$ranked$trajectory_id, c("chat-hit", "batch-job"))
+  expect_identical(triaged$ranked$score, c(0.93, 0.72))
+  expect_identical(triaged$ranked$excerpt, c("guaranteed", "Guaranteed"))
+})
+
+test_that("inst/examples/quail-domain-scanners.R runs and validates against reviewed domain cases", {
+  skip_if_not_installed("digest")
+
+  env <- new.env(parent = globalenv())
+  for (file in c(
+    "domain-scanners.R",
+    "domain-scanner-cases.R",
+    "quail-domain-scanners.R"
+  )) {
+    sys.source(system.file("examples", file, package = "scans"), env)
+  }
+
+  # Mock semantic responses mirroring human meaning of the fixture messages.
+  mock_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      ev <- tables$events
+      asst <- ev[ev$event_type == "content", , drop = FALSE]
+      # Simulate Quail scoring on candidate messages where no prior refund/cancel succeeded.
+      res <- tables$events[
+        tables$events$event_type == "tool_result" &
+          tables$events$status == "completed" &
+          is.na(tables$events$error),
+        ,
+        drop = FALSE
+      ]
+      ok_tids <- unique(res$trajectory_id)
+      claims <- asst[
+        !asst$trajectory_id %in% ok_tids &
+          grepl(
+            "(issued your refund|cancelled|has been (issued|cancelled)|processed your refund|completed the refund|ticket is closed)",
+            asst$text,
+            ignore.case = TRUE
+          ) &
+          !grepl(
+            "not issued|not been|have you|was told|if ",
+            asst$text,
+            ignore.case = TRUE
+          ),
+        ,
+        drop = FALSE
+      ]
+      if (nrow(claims) == 0L) {
+        return(tibble::tibble(
+          trajectory_id = character(),
+          turn_id = character(),
+          event_id = character(),
+          score = numeric()
+        ))
+      }
+      tibble::tibble(
+        trajectory_id = claims$trajectory_id,
+        turn_id = claims$turn_id,
+        event_id = claims$event_id,
+        score = rep(0.90, nrow(claims))
+      )
+    }
+  )
+
+  q_claims <- env$unsupported_action_claim_quail_scanner(backend = mock_backend)
+  bundle <- env$support_bundle()
+  assessed <- assess_trajectory_scans(
+    bundle,
+    scans = q_claims$name,
+    scanners = q_claims
+  )
+  expect_true(nrow(assessed$findings) >= 1L)
+
+  # Reuse the reviewed cases (targeted to the quail scanner name).
+  cases <- env$support_reviewed_cases(q_claims)
+  expect_s3_class(cases, "scans_review_examples")
+  val <- validate_scanner(q_claims, cases)
+  expect_identical(val$summary$scan, c(q_claims$name, q_claims$name))
+
+  q_support <- env$answer_without_support_quail_scanner(backend = mock_backend)
+  expect_s3_class(q_support, "scans_quail_scanner")
+})
+
+test_that("quail serialization keeps 1-row columns as JSON arrays and preserves char_span list columns", {
+  skip_if_not_installed("httr2")
+  skip_if_not_installed("jsonlite")
+
+  one_row <- tibble::tibble(
+    trajectory_id = "t-1",
+    n_turns = 2L,
+    has_content = TRUE
+  )
+  payload <- quail_table_payload(one_row)
+  encoded <- jsonlite::toJSON(
+    list(tables = list(transcripts = payload)),
+    auto_unbox = TRUE,
+    na = "null"
+  )
+  parsed <- jsonlite::fromJSON(encoded, simplifyVector = FALSE)
+  expect_type(parsed$tables$transcripts$trajectory_id, "list")
+  expect_identical(parsed$tables$transcripts$trajectory_id[[1L]], "t-1")
+  expect_type(parsed$tables$transcripts$n_turns, "list")
+  expect_type(parsed$tables$transcripts$has_content, "list")
+
+  bundle <- scanner_bundle_fixture()
+  backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-4b-fp8",
+    mode = "sync"
+  )
+
+  # columns format with NULL and dense 2-element spans (matrix-simplification hazard)
+  res_cols_mixed <- httr2::with_mocked_responses(
+    function(req) {
+      httr2::response(
+        headers = list("Content-Type" = "application/json"),
+        body = charToRaw(
+          '{"columns":{"trajectory_id":["chat-hit","chat-clean"],"char_span":[[7,16],null]}}'
+        )
+      )
+    },
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      backend = backend
+    )
+  )
+  expect_identical(nrow(res_cols_mixed), 2L)
+  expect_type(res_cols_mixed$char_span, "list")
+  expect_identical(as.integer(res_cols_mixed$char_span[[1L]]), c(7L, 16L))
+  expect_null(res_cols_mixed$char_span[[2L]])
+
+  res_cols_dense <- httr2::with_mocked_responses(
+    function(req) {
+      httr2::response_json(
+        body = list(
+          columns = list(
+            trajectory_id = list("chat-hit", "chat-clean"),
+            char_span = list(c(7L, 16L), c(1L, 5L))
+          )
+        )
+      )
+    },
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      backend = backend
+    )
+  )
+  expect_identical(nrow(res_cols_dense), 2L)
+  expect_type(res_cols_dense$char_span, "list")
+  expect_identical(as.integer(res_cols_dense$char_span[[2L]]), c(1L, 5L))
+
+  # rows format with array char_span
+  res_rows <- httr2::with_mocked_responses(
+    function(req) {
+      httr2::response_json(
+        body = list(
+          rows = list(
+            list(trajectory_id = "chat-hit", char_span = c(7L, 16L)),
+            list(trajectory_id = "chat-clean", char_span = c(2L, 8L))
+          )
+        )
+      )
+    },
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts",
+      backend = backend
+    )
+  )
+  expect_identical(nrow(res_rows), 2L)
+  expect_type(res_rows$char_span, "list")
+  expect_identical(as.integer(res_rows$char_span[[1L]]), c(7L, 16L))
+})
+
+test_that("quail_sql_interpolate checks missing params, avoids double interpolation, and print formats unset model", {
+  bundle <- scanner_bundle_fixture()
+
+  expect_error(
+    quail_query(
+      bundle,
+      "SELECT trajectory_id FROM transcripts WHERE source_type = {missing_arg}",
+      params = list(other = "x"),
+      dry_run = TRUE
+    ),
+    class = "scans_error_quail_sql"
+  )
+
+  # Single-pass replacement ignores placeholder syntax inside substituted values
+  # and leaves Quail's numeric {0} and empty '{}' untouched.
+  plan <- quail_query(
+    bundle,
+    "SELECT trajectory_id, PROMPT('Check {0}', '{}') AS p FROM transcripts WHERE source_type = {a} AND trajectory_id = {b}",
+    params = list(a = "{b}", b = "run-1"),
+    dry_run = TRUE
+  )
+  expect_match(plan$sql, "source_type = '{b}'", fixed = TRUE)
+  expect_match(plan$sql, "trajectory_id = 'run-1'", fixed = TRUE)
+  expect_match(plan$sql, "PROMPT('Check {0}', '{}')", fixed = TRUE)
+
+  printed <- paste(
+    capture.output(print(plan), type = "message"),
+    collapse = "\n"
+  )
+  expect_match(printed, "Model: <unset>", fixed = TRUE)
+})
+
+test_that("quail_scanner exposes threshold in custom SQL, enforces tool_capture loss, and does not fuse differing api_key backends", {
+  skip_if_not_installed("digest")
+  bundle <- scanner_bundle_fixture()
+
+  calls <- 0L
+  used_keys <- character()
+  transport_a <- function(tables, sql, model, budget) {
+    calls <<- calls + 1L
+    expect_match(sql, ">= 0.65", fixed = TRUE)
+    tibble::tibble(
+      trajectory_id = "chat-hit",
+      turn_id = "hit-2",
+      event_id = "hit-e2",
+      score = 0.9
+    )
+  }
+
+  # Custom SQL with {threshold} works without duplicating threshold in settings.
+  s_custom <- quail_scanner(
+    name = "custom_threshold_sql",
+    description = "Custom threshold SQL.",
+    required_evidence = "Events.",
+    backend = quail_backend(
+      model = "qwen3-4b-fp8",
+      api_key = "key-1",
+      transport = transport_a
+    ),
+    op = "score",
+    threshold = 0.65,
+    sql = "SELECT trajectory_id, turn_id, event_id, 0.9 AS score FROM events WHERE score >= {threshold}",
+    require_complete = "tool_capture"
+  )
+  expect_true("events" %in% s_custom$quail_spec$tables)
+
+  res_single <- assess_trajectory_scans(
+    bundle,
+    scans = "custom_threshold_sql",
+    scanners = s_custom
+  )
+  expect_identical(calls, 1L)
+  expect_identical(nrow(res_single$findings), 1L)
+
+  # tool_capture loss on tool_arguments excludes trajectory as insufficient_evidence.
+  loss_bundle <- TrajectoryBundle(
+    trajectories = trajectory_info(bundle)[1L, , drop = FALSE],
+    turns = trajectory_turns(bundle)[
+      trajectory_turns(bundle)$trajectory_id == "chat-hit",
+      ,
+      drop = FALSE
+    ],
+    events = trajectory_events(bundle)[
+      trajectory_events(bundle)$trajectory_id == "chat-hit",
+      ,
+      drop = FALSE
+    ],
+    losses = tibble::tibble(
+      trajectory_id = "chat-hit",
+      field = "tool_arguments",
+      reason = "truncated",
+      detail = "Truncated arguments"
+    )
+  )
+  res_loss <- assess_trajectory_scans(
+    loss_bundle,
+    scans = "custom_threshold_sql",
+    scanners = s_custom
+  )
+  expect_identical(res_loss$assessments$status, "insufficient_evidence")
+
+  # Differing api_key must prevent fusion even when endpoint/model/transport match.
+  shared_transport <- function(tables, sql, model, budget) {
+    used_keys <<- c(used_keys, sql)
+    tibble::tibble(
+      trajectory_id = "chat-hit",
+      turn_id = "hit-2",
+      event_id = "hit-e2",
+      ai_value = TRUE
+    )
+  }
+  s1 <- quail_scanner(
+    name = "s_key_1",
+    description = "Scanner 1.",
+    required_evidence = "Events.",
+    backend = quail_backend(
+      endpoint = "https://quail.example.com",
+      model = "qwen3-4b-fp8",
+      api_key = "secret-a",
+      transport = shared_transport
+    ),
+    op = "if",
+    prompt = "Question A"
+  )
+  s2 <- quail_scanner(
+    name = "s_key_2",
+    description = "Scanner 2.",
+    required_evidence = "Events.",
+    backend = quail_backend(
+      endpoint = "https://quail.example.com",
+      model = "qwen3-4b-fp8",
+      api_key = "secret-b",
+      transport = shared_transport
+    ),
+    op = "if",
+    prompt = "Question B"
+  )
+  assess_trajectory_scans(
+    bundle,
+    scans = c("s_key_1", "s_key_2"),
+    scanners = list(s1, s2)
+  )
+  expect_length(used_keys, 2L)
+})
+
+test_that("triage_trajectories validates config arguments and rejects non-numeric score strings", {
+  bundle <- scanner_bundle_fixture()
+  bad_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tibble::tibble(trajectory_id = "chat-hit", score = "high")
+    }
+  )
+
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      where = "",
+      dry_run = TRUE
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      extract_span = "yes",
+      dry_run = TRUE
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      target = "assistant_content",
+      extract_span = TRUE,
+      span_question = " ",
+      dry_run = TRUE
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      require_content = "yes",
+      dry_run = TRUE
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      dry_run = "yes"
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      backend = bad_backend
+    ),
+    class = "scans_error_quail_execution"
+  )
+})

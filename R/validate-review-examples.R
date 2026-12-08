@@ -39,7 +39,8 @@ validate_review_examples <- function(x, split, scanners = NULL) {
     # A saved custom scan reruns only with its scanner; it is never replaced
     # by a built-in of the same name.
     if (
-      identical(investigation_scan_origins(saved)[[case$scan]], "custom") &&
+      investigation_scan_origins(saved)[[case$scan]] %in%
+        c("custom", "model") &&
         !case$scan %in% names(scanners)
     ) {
       return(tibble::tibble(

@@ -52,3 +52,12 @@ if (identical(res$status, "alert")) {
   quit(status = 1L)
 }
 ```
+
+## Optional Quail AI-SQL scanners
+
+To include model-backed semantic detectors in scheduled runs, deploy
+`deploy/quail-modal/app.py`, provide `QUAIL_ENDPOINT` and `QUAIL_API_KEY`, and
+pass `scanners = list(scans::quail_scanner(...))` to
+`scans::scans_monitor_connect()`. Each scheduled `snapshot.json` retains the
+exact model findings, `char_span` excerpts, and prompt/SQL provenance hashes so
+engineers can inspect alerts offline in `scans_app()`.

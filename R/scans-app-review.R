@@ -103,7 +103,8 @@ scans_app_review_server <- function(
   scan_config,
   selected_id,
   rescanned,
-  opened
+  opened,
+  custom_scanners = list()
 ) {
   cases <- shiny::reactiveVal(list())
   writing_snapshot <- shiny::reactiveVal(NULL)
@@ -220,7 +221,8 @@ scans_app_review_server <- function(
           scan_config(),
           list(),
           data()[c("summaries", "findings", "assessments", "measures")],
-          previous = saved
+          previous = saved,
+          model_scans = scanner_model_names(custom_scanners)
         )
       }
       writing_snapshot(saved$manifest$snapshot_id)

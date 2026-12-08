@@ -17,6 +17,15 @@ scans_app_assessments_ui <- function(data, id) {
     ),
     lapply(seq_len(nrow(rows)), function(i) {
       row <- rows[i, , drop = FALSE]
+      settings <- row$settings[[1L]]
+      model_badge <- if (
+        is.list(settings) && scans_app_has_string(settings$model)
+      ) {
+        htmltools::tagList(
+          " ",
+          scans_app_badge(paste("Model:", settings$model), "quiet")
+        )
+      }
       htmltools::tags$details(
         class = "scans-app-assessment",
         open = if (
@@ -29,13 +38,14 @@ scans_app_assessments_ui <- function(data, id) {
         htmltools::tags$summary(
           htmltools::tags$strong(gsub("_", " ", row$scan)),
           " \u2014 ",
-          unname(scans_app_assessment_labels[row$status])
+          unname(scans_app_assessment_labels[row$status]),
+          model_badge
         ),
         htmltools::tags$p(row$reason),
         htmltools::tags$p("Required evidence: ", row$required_evidence),
         htmltools::tags$p("Scanner version: ", row$scan_version),
-        if (length(row$settings[[1L]])) {
-          scans_app_labeled_value("Settings", row$settings[[1L]])
+        if (length(settings)) {
+          scans_app_labeled_value("Settings", settings)
         },
         if (length(row$finding_ids[[1L]])) {
           htmltools::div(

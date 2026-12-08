@@ -17,6 +17,7 @@ reference:
   - as_trajectory_tempest
   - as_trajectory_vitals
   - trajectory_accessors
+  - trajectory_views
 - title: Trajectory diagnostics
   contents:
   - filter_trajectory_events
@@ -26,6 +27,7 @@ reference:
   - scan_trajectories
   - scan_registry
   - scanner
+  - scans_budget
   - read_connect_traces
   - read_otel_traces
   - scans_annotations
@@ -60,3 +62,11 @@ reference:
   - review_example_files
   - validate_review_examples
   - validate_scanner
+
+- title: Quail AI-SQL engine
+  contents:
+  - quail_backend
+  - quail_tables
+  - quail_query
+  - quail_scanner
+  - triage_trajectories
