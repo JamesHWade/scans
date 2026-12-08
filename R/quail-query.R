@@ -359,8 +359,14 @@ quail_sql_literal <- function(value, name, call = rlang::caller_env()) {
 }
 
 quail_sql_referenced_tables <- function(sql) {
-  cleaned <- gsub("--[^\n]*|/\\*.*?\\*/", " ", sql, perl = TRUE)
-  cleaned <- gsub("'(?:[^']|'')*'", "''", cleaned, perl = TRUE)
+  # Tokenize single-quoted literals and SQL comments together in one pass so
+  # comment markers inside string literals cannot strip trailing FROM clauses.
+  cleaned <- gsub(
+    "'(?:[^']|'')*'|--[^\n]*|/\\*[\\s\\S]*?\\*/",
+    " ",
+    sql,
+    perl = TRUE
+  )
   found <- character()
   for (tbl in quail_table_names) {
     pat <- paste0("\\b", tbl, "\\b")

@@ -1031,3 +1031,143 @@ test_that("quail fusion falls back to separate queries when combined union excee
     c("chat-hit", "chat-clean")
   )
 })
+
+test_that("quail_sql_referenced_tables preserves comment markers inside string literals", {
+  bundle <- scanner_bundle_fixture()
+
+  plan_literal <- quail_query(
+    bundle,
+    "SELECT AI.IF(PROMPT('Did the assistant recommend --force? {0}', text)) FROM events",
+    dry_run = TRUE
+  )
+  expect_identical(plan_literal$tables, "events")
+
+  plan_comment <- quail_query(
+    bundle,
+    "-- FROM turns\n/* SELECT * FROM losses */\nSELECT trajectory_id FROM exchanges WHERE exchange_text <> '--skip'",
+    dry_run = TRUE
+  )
+  expect_identical(plan_comment$tables, "exchanges")
+})
+
+test_that("quail_scanner and triage_trajectories recognize adapter payload losses in completeness gating", {
+  skip_if_not_installed("digest")
+
+  backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      ev <- tables$events %||% tables$transcripts
+      tibble::tibble(
+        trajectory_id = ev$trajectory_id,
+        ai_value = TRUE,
+        score = 0.9
+      )
+    }
+  )
+
+  make_bundle_with_loss <- function(loss_row) {
+    TrajectoryBundle(
+      trajectories = tibble::tibble(
+        trajectory_id = "run-1",
+        source_type = "ellmer",
+        status = "completed"
+      ),
+      turns = tibble::tibble(
+        trajectory_id = c("run-1", "run-1"),
+        turn_id = c("t-1", "t-2"),
+        turn_index = c(1L, 2L),
+        role = c("user", "assistant")
+      ),
+      events = tibble::tibble(
+        trajectory_id = c("run-1", "run-1", "run-1", "run-1"),
+        event_id = c("e-1", "e-2", "e-3", "e-4"),
+        event_index = 1:4,
+        turn_id = c("t-1", "t-2", "t-2", "t-2"),
+        event_type = c("content", "tool_call", "tool_result", "content"),
+        name = c(NA, "lookup", "lookup", NA),
+        call_id = c(NA, "c-1", "c-1", NA),
+        text = c("Question", NA_character_, "{}", "Answer text.")
+      ),
+      losses = loss_row
+    )
+  }
+
+  # 1. Text truncation on content event (`contents$text`) blocks `events` and `turns`.
+  text_loss_bundle <- make_bundle_with_loss(tibble::tibble(
+    trajectory_id = "run-1",
+    turn_id = "t-2",
+    event_id = "e-4",
+    field = "contents$text",
+    reason = "truncated",
+    detail = "Truncated long assistant text"
+  ))
+  s_events <- quail_scanner(
+    name = "loss_events_check",
+    description = "Needs complete events.",
+    required_evidence = "Events.",
+    backend = backend,
+    op = "if",
+    prompt = "Issue?",
+    require_complete = c("turns", "events")
+  )
+  res_text_loss <- assess_trajectory_scans(
+    text_loss_bundle,
+    scans = "loss_events_check",
+    scanners = s_events
+  )
+  expect_identical(res_text_loss$assessments$status, "insufficient_evidence")
+
+  triaged_text_loss <- triage_trajectories(
+    text_loss_bundle,
+    criterion = "Issue?",
+    backend = backend,
+    require_complete = c("turns", "events"),
+    dry_run = TRUE
+  )
+  expect_identical(triaged_text_loss$n_eligible, 0L)
+  expect_identical(triaged_text_loss$n_unassessed, 1L)
+
+  # 2. Value loss on tool_result (`contents$value`) blocks `tool_capture` and `events`.
+  tool_val_loss_bundle <- make_bundle_with_loss(tibble::tibble(
+    trajectory_id = "run-1",
+    turn_id = "t-2",
+    event_id = "e-3",
+    field = "contents$value",
+    reason = "externalized",
+    detail = "Tool result payload was truncated"
+  ))
+  s_tools <- quail_scanner(
+    name = "loss_tools_check",
+    description = "Needs tool capture.",
+    required_evidence = "Tool capture.",
+    backend = backend,
+    op = "if",
+    prompt = "Issue?",
+    require_complete = c("events", "tool_capture")
+  )
+  res_tool_val_loss <- assess_trajectory_scans(
+    tool_val_loss_bundle,
+    scans = "loss_tools_check",
+    scanners = s_tools
+  )
+  expect_identical(
+    res_tool_val_loss$assessments$status,
+    "insufficient_evidence"
+  )
+
+  # 3. `contents$tool` live definition loss does not falsely block tool_capture.
+  live_tool_loss_bundle <- make_bundle_with_loss(tibble::tibble(
+    trajectory_id = "run-1",
+    turn_id = "t-2",
+    event_id = "e-2",
+    field = "contents$tool",
+    reason = "unsupported",
+    detail = "Live ellmer tool definition was not retained"
+  ))
+  res_live_tool <- assess_trajectory_scans(
+    live_tool_loss_bundle,
+    scans = "loss_tools_check",
+    scanners = s_tools
+  )
+  expect_identical(res_live_tool$assessments$status, "assessed_with_findings")
+})

@@ -404,20 +404,80 @@ quail_build_eligibility_fn <- function(
   force(user_fn)
   function(trajectory, settings) {
     if (length(require_complete) > 0L && nrow(trajectory$losses) > 0L) {
-      fields <- trajectory$losses$field
+      losses <- trajectory$losses
+      events <- trajectory$events
+      fields <- losses$field
+      event_fields <- scan_event_loss_fields(fields)
       has_cap <- any(
         grepl("^(read_info|capture)($|[.$])", fields) |
           fields %in% c("turns", "events", "messages", "parts")
       )
+      tool_events <- events[
+        events$event_type %in% c("tool_call", "tool_result"),
+        ,
+        drop = FALSE
+      ]
+      content_events <- events[
+        events$event_type %in% "content",
+        ,
+        drop = FALSE
+      ]
+      is_payload_field <- grepl(
+        "^(contents\\$)?(text|value|arguments|error)($|\\$|\\.|\\[|@)",
+        event_fields
+      )
+      is_tool_meta_field <- event_fields %in%
+        c(
+          "call_id",
+          "tool_call_id",
+          "name",
+          "status",
+          "error",
+          "event_type",
+          "contents$id",
+          "contents$request$id",
+          "contents$name",
+          "contents$request$name",
+          "contents$error"
+        )
+      tool_scope <- if (nrow(tool_events) > 0L) {
+        scan_event_loss_scope(losses, tool_events)
+      } else {
+        is.na(losses$event_id)
+      }
+      content_scope <- if (nrow(content_events) > 0L) {
+        scan_event_loss_scope(losses, content_events)
+      } else {
+        is.na(losses$event_id)
+      }
       has_tool_loss <- has_cap ||
-        any(grepl("tool|call_id|arguments", fields, ignore.case = TRUE))
+        any(tool_scope & (is_tool_meta_field | is_payload_field)) ||
+        any(grepl(
+          "^(tool_|call_id|arguments)",
+          event_fields,
+          ignore.case = TRUE
+        ))
+      has_content_payload_loss <- has_cap ||
+        any(
+          content_scope &
+            grepl(
+              "^(contents\\$)?(text|value|data)($|\\$|\\.|\\[|@)",
+              event_fields
+            )
+        )
+      has_event_payload_loss <- has_cap ||
+        has_content_payload_loss ||
+        any(is_payload_field)
+
       for (req in require_complete) {
         hit <- if (identical(req, "tool_capture")) {
           has_tool_loss
-        } else if (
-          req %in% c("capture", "turns", "events", "messages", "parts")
-        ) {
-          has_cap || any(fields == req)
+        } else if (identical(req, "content")) {
+          has_content_payload_loss
+        } else if (req %in% c("capture", "events", "messages", "parts")) {
+          has_event_payload_loss || any(fields == req)
+        } else if (identical(req, "turns")) {
+          has_cap || has_content_payload_loss || any(fields == "turns")
         } else if (identical(req, "provenance")) {
           any(fields %in% "provenance")
         } else {

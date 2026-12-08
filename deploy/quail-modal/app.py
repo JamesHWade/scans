@@ -1,11 +1,9 @@
 """Modal H100 ASGI endpoint exposing Quail AI-SQL for R `scans::quail_backend()`."""
 
-from __future__ import annotations
-
 import os
 import secrets
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 import modal
 
@@ -169,7 +167,7 @@ def web() -> Any:
         sql: str
         tables: dict[str, dict[str, list[Any]]]
 
-    def verify_auth(authorization: str | None = Header(default=None)) -> None:
+    def verify_auth(authorization: Optional[str] = Header(default=None)) -> None:
         expected = os.environ.get("QUAIL_API_KEY", "").strip()
         allow_unauth = (
             os.environ.get("QUAIL_ALLOW_UNAUTHENTICATED", "").strip().lower() == "true"
