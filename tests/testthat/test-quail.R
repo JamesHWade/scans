@@ -1171,3 +1171,52 @@ test_that("quail_scanner and triage_trajectories recognize adapter payload losse
   )
   expect_identical(res_live_tool$assessments$status, "assessed_with_findings")
 })
+
+test_that("quail async polling caps sleep and request timeout by remaining deadline", {
+  skip_if_not_installed("httr2")
+
+  bundle <- scanner_bundle_fixture()
+  server_backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-4b-fp8",
+    mode = "server",
+    poll_interval = 60,
+    timeout = 0.25
+  )
+
+  state <- new.env(parent = emptyenv())
+  state$polls <- 0L
+  state$poll_timeouts_ms <- numeric()
+
+  started <- proc.time()[["elapsed"]]
+  expect_error(
+    httr2::with_mocked_responses(
+      function(req) {
+        if (identical(req$url, "https://quail.example.com/v1/runs")) {
+          return(httr2::response_json(
+            body = list(run_id = "run-timeout", status = "running")
+          ))
+        }
+        state$polls <- state$polls + 1L
+        state$poll_timeouts_ms <- c(
+          state$poll_timeouts_ms,
+          req$options$timeout_ms
+        )
+        httr2::response_json(
+          body = list(run_id = "run-timeout", status = "running")
+        )
+      },
+      quail_query(
+        bundle,
+        "SELECT trajectory_id FROM transcripts",
+        backend = server_backend
+      )
+    ),
+    class = "scans_error_quail_timeout"
+  )
+  elapsed <- proc.time()[["elapsed"]] - started
+
+  expect_lt(elapsed, 2)
+  expect_identical(state$polls, 1L)
+  expect_lte(state$poll_timeouts_ms[[1L]], 250)
+})

@@ -281,6 +281,7 @@ quail_execute <- function(
     return(quail_normalize_result(body, call = call))
   }
 
+  deadline <- proc.time()[["elapsed"]] + timeout
   submit_req <- quail_build_request(
     paste0(backend$endpoint, "/v1/runs"),
     backend$api_key,
@@ -305,8 +306,15 @@ quail_execute <- function(
     )
   }
 
-  deadline <- proc.time()[["elapsed"]] + timeout
   repeat {
+    remaining <- deadline - proc.time()[["elapsed"]]
+    if (remaining <= 0) {
+      scans_abort(
+        "Timed out after {timeout}s waiting for Quail run {.val {run_id}}.",
+        class = "scans_error_quail_timeout",
+        call = call
+      )
+    }
     status_req <- quail_build_request(
       paste0(
         backend$endpoint,
@@ -314,7 +322,7 @@ quail_execute <- function(
         utils::URLencode(run_id, reserved = TRUE)
       ),
       backend$api_key,
-      timeout
+      max(remaining, 0.001)
     )
     state <- quail_perform_json(status_req, call = call)
     status <- state$status %||% ""
@@ -332,14 +340,15 @@ quail_execute <- function(
         call = call
       )
     }
-    if (proc.time()[["elapsed"]] >= deadline) {
+    remaining <- deadline - proc.time()[["elapsed"]]
+    if (remaining <= 0) {
       scans_abort(
         "Timed out after {timeout}s waiting for Quail run {.val {run_id}}.",
         class = "scans_error_quail_timeout",
         call = call
       )
     }
-    Sys.sleep(backend$poll_interval)
+    Sys.sleep(min(backend$poll_interval, remaining))
   }
 }
 
