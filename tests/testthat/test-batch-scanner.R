@@ -1,7 +1,8 @@
 test_that("batch_scanner gates locally, isolates references and char_span, and numbers findings deterministically", {
   bundle <- scanner_bundle_fixture()
-  calls <- 0L
-  seen_ids <- character()
+  state <- new.env(parent = emptyenv())
+  state$calls <- 0L
+  state$seen_ids <- character()
 
   bs <- batch_scanner(
     name = "batch_keyword",
@@ -24,8 +25,8 @@ test_that("batch_scanner gates locally, isolates references and char_span, and n
       TRUE
     },
     fn = function(sub_bundle, settings) {
-      calls <<- calls + 1L
-      seen_ids <<- trajectory_info(sub_bundle)$trajectory_id
+      state$calls <- state$calls + 1L
+      state$seen_ids <- trajectory_info(sub_bundle)$trajectory_id
       ev <- trajectory_events(sub_bundle)
       hits <- ev[ev$event_id %in% c("hit-e2", "hit-e3"), , drop = FALSE]
       scanner_batch_results(
@@ -52,8 +53,8 @@ test_that("batch_scanner gates locally, isolates references and char_span, and n
     scans = "batch_keyword",
     scanners = bs
   )
-  expect_identical(calls, 1L)
-  expect_identical(seen_ids, c("chat-hit", "chat-clean"))
+  expect_identical(state$calls, 1L)
+  expect_identical(state$seen_ids, c("chat-hit", "chat-clean"))
 
   expect_identical(
     assessed$assessments$status,
@@ -274,7 +275,8 @@ test_that("model origin persists across snapshots, reviews, reports, comparisons
 
 test_that("validate_scanner evaluates batch_scanner in a single batch call", {
   bundle <- scanner_bundle_fixture()
-  calls <- 0L
+  state <- new.env(parent = emptyenv())
+  state$calls <- 0L
 
   detector <- batch_scanner(
     name = "batch_eval_check",
@@ -282,7 +284,7 @@ test_that("validate_scanner evaluates batch_scanner in a single batch call", {
     required_evidence = "Recorded assistant text.",
     origin = "model",
     fn = function(sub_bundle, settings) {
-      calls <<- calls + 1L
+      state$calls <- state$calls + 1L
       ev <- trajectory_events(sub_bundle)
       hits <- ev[
         grepl("guaranteed", ev$text, ignore.case = TRUE),
@@ -339,9 +341,9 @@ test_that("validate_scanner evaluates batch_scanner in a single batch call", {
     )
   )
 
-  calls <- 0L
+  state$calls <- 0L
   val <- validate_scanner(detector, examples)
-  expect_identical(calls, 1L)
+  expect_identical(state$calls, 1L)
   expect_identical(val$summary$true_positive, c(1L, 1L))
   expect_identical(val$summary$true_negative, c(1L, 0L))
   expect_identical(val$summary$precision, c(1, 1))

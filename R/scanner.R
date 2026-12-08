@@ -672,8 +672,9 @@ scanner_run_batch <- function(
 
   eligible_ids <- ids[eligible_idx]
   fail_all <- function(kind, parent = NULL) {
+    out <- outcomes
     for (i in eligible_idx) {
-      outcomes[[i]] <<- scanner_failure_outcome(
+      out[[i]] <- scanner_failure_outcome(
         item,
         ids[[i]],
         kind,
@@ -682,7 +683,7 @@ scanner_run_batch <- function(
         parent = parent
       )
     }
-    outcomes
+    out
   }
 
   result <- if (!is.null(fused_result)) {

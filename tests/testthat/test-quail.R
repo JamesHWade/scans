@@ -92,12 +92,13 @@ test_that("quail_tables and quail_query project flat tables, interpolate SQL saf
     fixed = TRUE
   )
 
-  captured <- NULL
+  state <- new.env(parent = emptyenv())
+  state$captured <- NULL
   backend <- quail_backend(
     endpoint = "",
     model = "qwen3-4b-fp8",
     transport = function(tables, sql, model, budget) {
-      captured <<- list(tables = tables, sql = sql, model = model)
+      state$captured <- list(tables = tables, sql = sql, model = model)
       tibble::tibble(trajectory_id = tables$exchanges$trajectory_id, hit = TRUE)
     }
   )
@@ -106,7 +107,7 @@ test_that("quail_tables and quail_query project flat tables, interpolate SQL saf
     "SELECT trajectory_id FROM exchanges",
     backend = backend
   )
-  expect_named(captured$tables, "exchanges")
+  expect_named(state$captured$tables, "exchanges")
   expect_identical(out$trajectory_id, "run-1")
   expect_identical(attr(out, "quail_meta")$model, "qwen3-4b-fp8")
 })
@@ -131,13 +132,14 @@ test_that("quail_backend supports mocked sync and async server HTTP protocols wi
   expect_no_match(printed, secret, fixed = TRUE)
   expect_match(printed, "<set>", fixed = TRUE)
 
-  seen_auth <- NULL
-  seen_redacted <- NULL
+  state <- new.env(parent = emptyenv())
+  state$seen_auth <- NULL
+  state$seen_redacted <- NULL
   res_sync <- httr2::with_mocked_responses(
     function(req) {
-      seen_auth <<- "Authorization" %in% names(req$headers)
+      state$seen_auth <- "Authorization" %in% names(req$headers)
       hdr_text <- paste(capture.output(print(req$headers)), collapse = "\n")
-      seen_redacted <<- grepl("<REDACTED>", hdr_text, fixed = TRUE)
+      state$seen_redacted <- grepl("<REDACTED>", hdr_text, fixed = TRUE)
       expect_identical(req$url, "https://quail.example.com/v1/query")
       httr2::response_json(
         body = list(
@@ -151,13 +153,13 @@ test_that("quail_backend supports mocked sync and async server HTTP protocols wi
       backend = sync_backend
     )
   )
-  expect_true(seen_auth)
-  expect_true(seen_redacted)
+  expect_true(state$seen_auth)
+  expect_true(state$seen_redacted)
   expect_identical(res_sync$trajectory_id, "chat-hit")
   expect_identical(res_sync$score, 0.9)
 
   # Async server mode: POST /v1/runs -> running -> completed.
-  poll_n <- 0L
+  state$poll_n <- 0L
   server_backend <- quail_backend(
     endpoint = "https://quail.example.com",
     model = "qwen3-32b-fp8",
@@ -173,8 +175,8 @@ test_that("quail_backend supports mocked sync and async server HTTP protocols wi
         ))
       }
       if (identical(req$url, "https://quail.example.com/v1/runs/run-abc")) {
-        poll_n <<- poll_n + 1L
-        if (poll_n == 1L) {
+        state$poll_n <- state$poll_n + 1L
+        if (state$poll_n == 1L) {
           return(httr2::response_json(
             body = list(run_id = "run-abc", status = "running")
           ))
@@ -197,7 +199,7 @@ test_that("quail_backend supports mocked sync and async server HTTP protocols wi
       backend = server_backend
     )
   )
-  expect_identical(poll_n, 2L)
+  expect_identical(state$poll_n, 2L)
   expect_identical(res_async$trajectory_id, "chat-clean")
 
   # Failed remote run raises scans_error_quail_execution.
@@ -329,15 +331,16 @@ test_that("multiple compatible quail_scanners fuse into a single backend query",
   skip_if_not_installed("digest")
 
   bundle <- scanner_bundle_fixture()
-  transport_calls <- 0L
-  captured_sql <- NULL
+  state <- new.env(parent = emptyenv())
+  state$transport_calls <- 0L
+  state$captured_sql <- NULL
 
   shared_backend <- quail_backend(
     endpoint = "https://quail.example.com",
     model = "qwen3-4b-fp8",
     transport = function(tables, sql, model, budget) {
-      transport_calls <<- transport_calls + 1L
-      captured_sql <<- sql
+      state$transport_calls <- state$transport_calls + 1L
+      state$captured_sql <- sql
       tids <- tables$transcripts$trajectory_id
       tibble::tibble(
         trajectory_id = tids,
@@ -373,9 +376,9 @@ test_that("multiple compatible quail_scanners fuse into a single backend query",
     scanners = list(s1, s2)
   )
 
-  expect_identical(transport_calls, 1L)
-  expect_match(captured_sql, "AS scan_1_val", fixed = TRUE)
-  expect_match(captured_sql, "AS scan_2_val", fixed = TRUE)
+  expect_identical(state$transport_calls, 1L)
+  expect_match(state$captured_sql, "AS scan_1_val", fixed = TRUE)
+  expect_match(state$captured_sql, "AS scan_2_val", fixed = TRUE)
 
   expect_identical(
     res$findings$scan,
@@ -650,10 +653,11 @@ test_that("quail_scanner exposes threshold in custom SQL, enforces tool_capture 
   skip_if_not_installed("digest")
   bundle <- scanner_bundle_fixture()
 
-  calls <- 0L
-  used_keys <- character()
+  state <- new.env(parent = emptyenv())
+  state$calls <- 0L
+  state$used_keys <- character()
   transport_a <- function(tables, sql, model, budget) {
-    calls <<- calls + 1L
+    state$calls <- state$calls + 1L
     expect_match(sql, ">= 0.65", fixed = TRUE)
     tibble::tibble(
       trajectory_id = "chat-hit",
@@ -685,7 +689,7 @@ test_that("quail_scanner exposes threshold in custom SQL, enforces tool_capture 
     scans = "custom_threshold_sql",
     scanners = s_custom
   )
-  expect_identical(calls, 1L)
+  expect_identical(state$calls, 1L)
   expect_identical(nrow(res_single$findings), 1L)
 
   # tool_capture loss on tool_arguments excludes trajectory as insufficient_evidence.
@@ -717,7 +721,7 @@ test_that("quail_scanner exposes threshold in custom SQL, enforces tool_capture 
 
   # Differing api_key must prevent fusion even when endpoint/model/transport match.
   shared_transport <- function(tables, sql, model, budget) {
-    used_keys <<- c(used_keys, sql)
+    state$used_keys <- c(state$used_keys, sql)
     tibble::tibble(
       trajectory_id = "chat-hit",
       turn_id = "hit-2",
@@ -756,7 +760,7 @@ test_that("quail_scanner exposes threshold in custom SQL, enforces tool_capture 
     scans = c("s_key_1", "s_key_2"),
     scanners = list(s1, s2)
   )
-  expect_length(used_keys, 2L)
+  expect_length(state$used_keys, 2L)
 })
 
 test_that("triage_trajectories validates config arguments and rejects non-numeric score strings", {
