@@ -506,6 +506,16 @@ test_that("inst/examples/quail-domain-scanners.R runs and validates against revi
   )
 
   q_claims <- env$unsupported_action_claim_quail_scanner(backend = mock_backend)
+  expect_match(
+    q_claims$quail_spec$compiled_sql,
+    "GROUP BY trajectory_id, name",
+    fixed = TRUE
+  )
+  expect_match(
+    q_claims$quail_spec$compiled_sql,
+    "prior_completed_tools",
+    fixed = TRUE
+  )
   bundle <- env$support_bundle()
   assessed <- assess_trajectory_scans(
     bundle,
@@ -520,8 +530,51 @@ test_that("inst/examples/quail-domain-scanners.R runs and validates against revi
   val <- validate_scanner(q_claims, cases)
   expect_identical(val$summary$scan, c(q_claims$name, q_claims$name))
 
-  q_support <- env$answer_without_support_quail_scanner(backend = mock_backend)
+  support_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      ex <- tables$exchanges
+      expect_true(is.data.frame(ex))
+      hits <- ex[
+        ex$has_tool_error | ex$provenance_class %in% "untrusted",
+        ,
+        drop = FALSE
+      ]
+      if (nrow(hits) == 0L) {
+        return(tibble::tibble(
+          trajectory_id = character(),
+          turn_id = character(),
+          event_id = character(),
+          score = numeric()
+        ))
+      }
+      tibble::tibble(
+        trajectory_id = hits$trajectory_id,
+        turn_id = hits$last_assistant_turn_id,
+        event_id = hits$last_assistant_event_id,
+        score = rep(0.85, nrow(hits))
+      )
+    }
+  )
+  q_support <- env$answer_without_support_quail_scanner(
+    backend = support_backend
+  )
   expect_s3_class(q_support, "scans_quail_scanner")
+  expect_match(
+    q_support$quail_spec$compiled_sql,
+    "c.exchange_text",
+    fixed = TRUE
+  )
+  expect_no_match(
+    q_support$quail_spec$compiled_sql,
+    "text IS NULL",
+    fixed = TRUE
+  )
+  expect_no_error(assess_trajectory_scans(
+    bundle,
+    scans = q_support$name,
+    scanners = q_support
+  ))
 })
 
 test_that("quail serialization keeps 1-row columns as JSON arrays and preserves char_span list columns", {

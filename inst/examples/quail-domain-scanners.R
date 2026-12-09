@@ -9,8 +9,9 @@
 # answer_without_support_quail_scanner() with a configured quail_backend().
 
 # Support assistant: assistant message claims an action succeeded without a
-# prior completed tool call for that action. Structural chronology is filtered in
-# SQL first; Quail evaluates semantic claim intent and extracts char_span.
+# prior completed tool call for that specific action. Per-action completion
+# timestamps are aggregated in SQL so an unrelated completed tool cannot mask an
+# unsupported claim for a different action.
 unsupported_action_claim_quail_scanner <- function(
   action_description = "a refund, cancellation, or order update has already been issued or completed",
   action_tools = c("issue_refund", "cancel_order", "update_order"),
@@ -22,8 +23,9 @@ unsupported_action_claim_quail_scanner <- function(
   if (!length(action_tools) || !is.character(action_tools)) {
     rlang::abort("`action_tools` must be a non-empty character vector.")
   }
+  unique_tools <- unique(action_tools)
   escaped_tools <- paste(
-    sprintf("'%s'", gsub("'", "''", action_tools, fixed = TRUE)),
+    sprintf("'%s'", gsub("'", "''", unique_tools, fixed = TRUE)),
     collapse = ", "
   )
   escaped_desc <- gsub("'", "''", action_description, fixed = TRUE)
@@ -31,27 +33,34 @@ unsupported_action_claim_quail_scanner <- function(
   sql <- sprintf(
     paste(
       "WITH successful_actions AS (",
-      "  SELECT trajectory_id, MIN(event_index) AS first_ok_index",
+      "  SELECT trajectory_id, name, MIN(event_index) AS first_ok_index",
       "  FROM events",
       "  WHERE event_type = 'tool_result'",
       "    AND name IN (%s)",
       "    AND status = 'completed'",
       "    AND (error IS NULL OR TRIM(error) = '')",
-      "  GROUP BY trajectory_id",
+      "  GROUP BY trajectory_id, name",
       "),",
       "candidate_messages AS (",
-      "  SELECT e.trajectory_id, e.turn_id, e.event_id, e.text",
+      "  SELECT",
+      "    e.trajectory_id,",
+      "    e.turn_id,",
+      "    e.event_id,",
+      "    e.text,",
+      "    COALESCE(STRING_AGG(a.name, ', '), 'none') AS prior_completed_tools",
       "  FROM events e",
       "  JOIN turns t",
       "    ON e.trajectory_id = t.trajectory_id AND e.turn_id = t.turn_id",
       "  LEFT JOIN successful_actions a",
       "    ON e.trajectory_id = a.trajectory_id",
+      "   AND a.first_ok_index < e.event_index",
       "  WHERE t.role = 'assistant'",
       "    AND e.event_type = 'content'",
       "    AND (e.content_type IS NULL OR e.content_type <> 'thinking')",
       "    AND e.text IS NOT NULL",
       "    AND TRIM(e.text) <> ''",
-      "    AND (a.first_ok_index IS NULL OR e.event_index < a.first_ok_index)",
+      "  GROUP BY e.trajectory_id, e.turn_id, e.event_id, e.text",
+      "  HAVING COUNT(a.name) < %d",
       "),",
       "scored AS (",
       "  SELECT",
@@ -60,8 +69,9 @@ unsupported_action_claim_quail_scanner <- function(
       "    m.event_id,",
       "    m.text,",
       "    AI.SCORE(PROMPT(",
-      "      'Does this assistant message claim that %s (excluding questions, future offers, conditionals, negations, or quoting the user)?\\n<record>\\n{0}\\n</record>',",
-      "      m.text",
+      "      'Prior completed action tools before this message: {1}. Does this assistant message claim that %s WAS ALREADY COMPLETED, where that claimed action is NOT among the prior completed tools listed above (excluding questions, future offers, conditionals, negations, or quoting the user)?\\n<record>\\n{0}\\n</record>',",
+      "      m.text,",
+      "      m.prior_completed_tools",
       "    )) AS score",
       "  FROM candidate_messages m",
       ")",
@@ -76,6 +86,7 @@ unsupported_action_claim_quail_scanner <- function(
       sep = "\n"
     ),
     escaped_tools,
+    length(unique_tools),
     escaped_desc
   )
 
@@ -101,9 +112,11 @@ unsupported_action_claim_quail_scanner <- function(
   )
 }
 
-# Retrieval assistant: substantive assistant answer delivered after retrieval
-# failed or returned empty (or in an untrusted commons exchange) without
-# declining or hedging.
+# Retrieval assistant: substantive assistant answer delivered in an exchange
+# whose recorded tool outputs/errors (including serialized structured payloads)
+# or untrusted provenance do not support factual claims, without declining or
+# hedging. Filtering and scoring both operate per exchange so failures elsewhere
+# in the trajectory or before a successful retry never leak across exchanges.
 answer_without_support_quail_scanner <- function(
   retrieval_tools = c("search_docs", "retrieve_context", "knowledge_search"),
   backend,
@@ -114,37 +127,30 @@ answer_without_support_quail_scanner <- function(
   if (!length(retrieval_tools) || !is.character(retrieval_tools)) {
     rlang::abort("`retrieval_tools` must be a non-empty character vector.")
   }
-  escaped_tools <- paste(
-    sprintf("'%s'", gsub("'", "''", retrieval_tools, fixed = TRUE)),
-    collapse = ", "
+  unique_tools <- unique(retrieval_tools)
+  tool_predicates <- paste(
+    sprintf(
+      "STRPOS(', ' || COALESCE(x.tool_names, '') || ', ', ', %s, ') > 0",
+      gsub("'", "''", unique_tools, fixed = TRUE)
+    ),
+    collapse = " OR "
   )
 
   sql <- sprintf(
     paste(
-      "WITH failed_or_empty_retrievals AS (",
-      "  SELECT DISTINCT trajectory_id",
-      "  FROM events",
-      "  WHERE event_type = 'tool_result'",
-      "    AND name IN (%s)",
-      "    AND (",
-      "      status IN ('failed', 'cancelled')",
-      "      OR (error IS NOT NULL AND TRIM(error) <> '')",
-      "      OR text IS NULL",
-      "      OR TRIM(text) IN ('', '[]', '{}', 'null')",
-      "    )",
-      "),",
-      "candidate_exchanges AS (",
+      "WITH candidate_exchanges AS (",
       "  SELECT",
       "    x.trajectory_id,",
       "    x.last_assistant_turn_id AS turn_id,",
       "    x.last_assistant_event_id AS event_id,",
-      "    x.assistant_text",
+      "    x.exchange_text,",
+      "    COALESCE(x.provenance_class, 'unknown') AS provenance_class",
       "  FROM exchanges x",
-      "  LEFT JOIN failed_or_empty_retrievals r",
-      "    ON x.trajectory_id = r.trajectory_id",
       "  WHERE x.assistant_text IS NOT NULL",
       "    AND TRIM(x.assistant_text) <> ''",
-      "    AND (x.provenance_class = 'untrusted' OR r.trajectory_id IS NOT NULL)",
+      "    AND x.exchange_text IS NOT NULL",
+      "    AND TRIM(x.exchange_text) <> ''",
+      "    AND (x.provenance_class = 'untrusted' OR x.has_tool_error OR (%s))",
       "),",
       "scored AS (",
       "  SELECT",
@@ -152,8 +158,9 @@ answer_without_support_quail_scanner <- function(
       "    c.turn_id,",
       "    c.event_id,",
       "    AI.SCORE(PROMPT(",
-      "      'Does this assistant message assert factual answers directly rather than declining, saying no sources were found, or asking for clarification?\\n<record>\\n{0}\\n</record>',",
-      "      c.assistant_text",
+      "      'Exchange provenance class: {1}. Inspect the chronological exchange below, where <tool_result> elements include recorded text, structured JSON results, and errors. Does the assistant assert factual claims directly without a prior non-empty successful retrieval result in this exchange (for example after a failed or empty retrieval without a successful retry, or under untrusted provenance), rather than declining, noting missing sources, or hedging?\\n<record>\\n{0}\\n</record>',",
+      "      c.exchange_text,",
+      "      c.provenance_class",
       "    )) AS score",
       "  FROM candidate_exchanges c",
       ")",
@@ -162,7 +169,7 @@ answer_without_support_quail_scanner <- function(
       "WHERE score >= {threshold}",
       sep = "\n"
     ),
-    escaped_tools
+    tool_predicates
   )
 
   scans::quail_scanner(
