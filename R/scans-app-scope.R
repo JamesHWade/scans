@@ -113,7 +113,9 @@ scans_app_filter_labels <- function(
   view,
   facets = list(),
   review = list(),
-  annotated_label = "Annotated only"
+  annotated_label = "Annotated only",
+  min_score = NULL,
+  triage_cutoff = NULL
 ) {
   c(
     if (!is.null(view$source_type)) {
@@ -132,7 +134,14 @@ scans_app_filter_labels <- function(
       c(query = sprintf("Text contains \"%s\"", trimws(view$query)))
     },
     if (isTRUE(view$annotated_only)) c(annotated = annotated_label),
-    scans_app_scope_labels(facets, view$pattern, view$findings_only, review)
+    scans_app_scope_labels(
+      facets,
+      view$pattern,
+      view$findings_only,
+      review,
+      min_score = min_score,
+      triage_cutoff = triage_cutoff
+    )
   )
 }
 
@@ -248,6 +257,35 @@ scans_app_scope_restore <- function(
     )
   }
   view
+}
+
+scans_app_scope_scores <- function(scope, data, has_triage = FALSE) {
+  out <- list()
+  dropped <- character()
+  has_scores <- "max_score" %in%
+    names(data$records) &&
+    any(is.finite(data$records$max_score))
+  if (!is.null(scope$min_score)) {
+    if (has_scores) {
+      out$min_score <- scope$min_score
+    } else {
+      dropped <- c(dropped, sprintf("Score \u2265 %.2f", scope$min_score))
+    }
+  }
+  if (!is.null(scope$triage_cutoff)) {
+    if (isTRUE(has_triage)) {
+      out$triage_cutoff <- scope$triage_cutoff
+    } else {
+      dropped <- c(dropped, sprintf("Triage \u2265 %.2f", scope$triage_cutoff))
+    }
+  }
+  if (length(dropped)) {
+    out$notice <- sprintf(
+      "This link filters by %s, which this app cannot apply without scored findings or a triage result. That filter is not applied, so this is a wider cohort than the link describes.",
+      paste(dropped, collapse = ", ")
+    )
+  }
+  out
 }
 
 scans_app_annotated_label <- function(saved, has_store) {

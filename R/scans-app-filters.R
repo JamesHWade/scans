@@ -104,15 +104,17 @@ scans_app_filter_server <- function(
         shiny::updateSliderInput(session, "scans_app_min_score", value = 0)
       }
     }
-    if (
-      (all || identical(facet, "triage_cutoff")) &&
-        isTRUE(input$scans_app_triage_filter_browser)
-    ) {
-      bslib::update_switch(
-        "scans_app_triage_filter_browser",
-        value = FALSE,
-        session = session
-      )
+    if (all || identical(facet, "triage_cutoff")) {
+      if (!is.null(state$triage_browser_sync)) {
+        state$triage_browser_sync(FALSE)
+      }
+      if (isTRUE(input$scans_app_triage_filter_browser)) {
+        bslib::update_switch(
+          "scans_app_triage_filter_browser",
+          value = FALSE,
+          session = session
+        )
+      }
     }
     if (
       isTRUE(input$scans_app_findings_only) &&
@@ -153,7 +155,8 @@ scans_app_filter_server <- function(
   state$triage_cutoff_active <- shiny::reactive({
     if (
       !is.null(state$triage_threshold) &&
-        isTRUE(input$scans_app_triage_filter_browser)
+        !is.null(state$triage_browser_sync) &&
+        isTRUE(state$triage_browser_sync())
     ) {
       state$triage_threshold()
     } else {
@@ -326,7 +329,9 @@ scans_app_filter_server <- function(
       state$view(),
       state$facets(),
       state$review_filter(),
-      scans_app_annotated_label(saved, state$has_store)
+      scans_app_annotated_label(saved, state$has_store),
+      min_score = state$min_score_filter(),
+      triage_cutoff = state$triage_cutoff_active()
     )
   })
 

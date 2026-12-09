@@ -27,7 +27,9 @@ scans_app_scope_keys <- c(
   "kind",
   "provenance",
   "route",
-  "scanner_origin"
+  "scanner_origin",
+  "min_score",
+  "triage_cutoff"
 )
 
 scans_app_scope_hash <- function(
@@ -70,6 +72,25 @@ scans_app_parse_scope <- function(text) {
   flags <- c("findings", "tool_failed", "status_unknown", "annotated")
   for (flag in intersect(flags, names(scope))) {
     scope[[flag]] <- if (identical(scope[[flag]], "TRUE")) TRUE
+  }
+  nums <- list(min_score = c(0, 1, 1), triage_cutoff = c(0, 1, 0))
+  for (i in rev(seq_along(scope))) {
+    key <- names(scope)[[i]]
+    if (!key %in% names(nums)) {
+      next
+    }
+    bounds <- nums[[key]]
+    val <- suppressWarnings(as.numeric(scope[[i]]))
+    above <- if (bounds[[3L]] > 0) val > bounds[[1L]] else val >= bounds[[1L]]
+    valid <- length(val) == 1L &&
+      is.finite(val) &&
+      above &&
+      val <= bounds[[2L]]
+    if (valid) {
+      scope[[i]] <- val
+    } else {
+      scope[[i]] <- NULL
+    }
   }
   scope
 }

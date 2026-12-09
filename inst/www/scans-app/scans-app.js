@@ -349,7 +349,7 @@
         revealFindingCard(mark.dataset.scansFinding);
         return;
       }
-      var evidence = event.target.closest('[data-scans-event]');
+      var evidence = event.target.closest('[data-scans-event]:not([data-scans-trajectory])');
       if (evidence) {
         event.preventDefault();
         state.returnTo = evidence;

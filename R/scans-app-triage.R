@@ -513,6 +513,7 @@ scans_app_triage_server <- function(input, output, session, state, sources) {
   state$triage <- triage
   if (is.null(triage)) {
     state$triage_threshold <- shiny::reactiveVal(0)
+    state$triage_browser_sync <- shiny::reactiveVal(FALSE)
     state$triage_scores <- shiny::reactiveVal(NULL)
     state$triage_browser_ids <- shiny::reactiveVal(NULL)
     return(invisible(NULL))
@@ -520,6 +521,11 @@ scans_app_triage_server <- function(input, output, session, state, sources) {
 
   initial <- triage$meta$min_score %||% 0
   state$triage_threshold <- shiny::reactiveVal(initial)
+  state$triage_browser_sync <- shiny::reactiveVal(FALSE)
+
+  shiny::observeEvent(input$scans_app_triage_filter_browser, {
+    state$triage_browser_sync(isTRUE(input$scans_app_triage_filter_browser))
+  })
 
   shiny::observeEvent(input$scans_app_triage_threshold, {
     val <- input$scans_app_triage_threshold
@@ -562,7 +568,7 @@ scans_app_triage_server <- function(input, output, session, state, sources) {
   })
 
   state$triage_browser_ids <- shiny::reactive({
-    if (!isTRUE(input$scans_app_triage_filter_browser)) {
+    if (!isTRUE(state$triage_browser_sync())) {
       return(NULL)
     }
     unique(filtered_rows()$trajectory_id)

@@ -525,3 +525,221 @@ test_that("triage and min_score reactive server controls drive the browser seaml
     }
   )
 })
+
+test_that("duplicate span disambiguation tracks rendered prefix across compressed markdown links", {
+  skip_if_not_installed("commonmark")
+  skip_if_not_installed("xml2")
+  skip_if_not_installed("htmltools")
+
+  long_url <- paste0("https://example.com/", strrep("a", 200L))
+  raw <- paste0("[foo](", long_url, ") same same")
+  first_start <- nchar(paste0("[foo](", long_url, ") ")) + 1L
+  second_start <- first_start + 5L
+
+  first_html <- as.character(scans_app_markdown(
+    raw,
+    spans = list(list(
+      start = first_start,
+      end = first_start + 3L,
+      finding_id = "first-hit",
+      severity = "warning",
+      tooltip = "First same"
+    ))
+  ))
+  expect_match(
+    first_html,
+    '</a> <mark [^>]*data-scans-finding="first-hit"[^>]*>same</mark> same</p>',
+    perl = TRUE
+  )
+
+  second_html <- as.character(scans_app_markdown(
+    raw,
+    spans = list(list(
+      start = second_start,
+      end = second_start + 3L,
+      finding_id = "second-hit",
+      severity = "warning",
+      tooltip = "Second same"
+    ))
+  ))
+  expect_match(
+    second_html,
+    '</a> same <mark [^>]*data-scans-finding="second-hit"[^>]*>same</mark></p>',
+    perl = TRUE
+  )
+})
+
+test_that("score cutoffs flow through scope hashes, filter labels, reports, and saved revisions", {
+  skip_if_not_installed("bslib", "0.11.0")
+  skip_if_not_installed("shiny", "1.11.1")
+  skip_if_not_installed("jsonlite")
+  skip_if_not_installed("digest")
+
+  parsed <- scans_app_parse_scope(
+    "min_score=0.75&triage_cutoff=0.50&pattern=event_error"
+  )
+  expect_identical(
+    parsed,
+    list(min_score = 0.75, triage_cutoff = 0.5, pattern = "event_error")
+  )
+  expect_identical(
+    scans_app_parse_scope("min_score=0&triage_cutoff=1.5&min_score=bad"),
+    stats::setNames(list(), character())
+  )
+  hash <- scans_app_scope_hash(
+    "Trajectories",
+    scope = list(min_score = "0.75", triage_cutoff = "0.50")
+  )
+  expect_identical(
+    scans_app_parse_hash(hash, "Trajectories")$scope,
+    list(min_score = 0.75, triage_cutoff = 0.5)
+  )
+
+  bundle <- quail_app_fixture_bundle()
+  scanners <- quail_app_fixture_scanners()
+  triage <- quail_app_fixture_triage()
+  saved <- investigation_snapshot(
+    bundle,
+    application = "Trajectories",
+    scans = c(scan_registry()$scan, names(scanners)),
+    scanners = scanners
+  )
+  sources <- scans_app_sources(saved)
+  sources$triage <- triage
+
+  shiny::testServer(
+    scans_app_server(sources, investigations = TRUE, scanners = scanners),
+    {
+      expect_identical(
+        report()$scope$snapshot$revision_id,
+        saved$manifest$revision_id
+      )
+
+      session$setInputs(scans_app_min_score = 0.80)
+      session$setInputs(scans_app_triage_bin = list(threshold = 0.60))
+      session$setInputs(scans_app_triage_filter_browser = TRUE)
+      session$flushReact()
+
+      expect_true("Score ≥ 0.80" %in% unname(filter_labels()))
+      expect_true("Triage ≥ 0.60" %in% unname(filter_labels()))
+      expect_match(link()("traj-hi"), "min_score=0.80", fixed = TRUE)
+      expect_match(link()("traj-hi"), "triage_cutoff=0.60", fixed = TRUE)
+
+      rep <- report()
+      expect_null(rep$scope$snapshot$revision_id)
+      expect_match(rep$scope$snapshot$unsaved, "view was changed", fixed = TRUE)
+      expect_true("Score ≥ 0.80" %in% rep$scope$filters)
+      expect_true("Triage ≥ 0.60" %in% rep$scope$filters)
+
+      rep_with_url <- report_build(
+        data(),
+        visible(),
+        list(
+          application = "Trajectories",
+          view = view(),
+          facets = facets(),
+          review = review_filter(),
+          min_score = min_score_filter(),
+          triage_cutoff = triage_cutoff_active(),
+          app_url = "https://connect.test/app/"
+        )
+      )
+      expect_true(any(grepl(
+        "triage cutoff depends on the triage result",
+        rep_with_url$scope$link_limits,
+        fixed = TRUE
+      )))
+      expect_match(
+        rep_with_url$trajectories$link[[1L]],
+        "triage_cutoff=0.60",
+        fixed = TRUE
+      )
+
+      # Opening a scope hash restores and clears score cutoffs accurately.
+      session$setInputs(
+        scans_app_hash = "Trajectories/?scope=min_score=0.30&triage_cutoff=0.90"
+      )
+      session$flushReact()
+      expect_identical(min_score_filter(), 0.30)
+      expect_identical(triage_threshold(), 0.90)
+      expect_true(triage_browser_sync())
+      expect_identical(data()$info$trajectory_id[visible()], "traj-hi")
+
+      session$setInputs(scans_app_hash = "Trajectories/?scope=none")
+      session$flushReact()
+      expect_identical(min_score_filter(), 0)
+      expect_false(triage_browser_sync())
+      expect_length(visible(), 4L)
+    }
+  )
+
+  # App without triage drops triage_cutoff cleanly and reports a notice.
+  no_triage <- scans_app_scope_scores(
+    list(min_score = 0.5, triage_cutoff = 0.8),
+    scans_app_data(bundle),
+    has_triage = FALSE
+  )
+  expect_null(no_triage$min_score)
+  expect_null(no_triage$triage_cutoff)
+  expect_match(no_triage$notice, "Triage ≥ 0.80", fixed = TRUE)
+})
+
+test_that("saved model scanners with empty settings retain model origin in app without resupplying scanners", {
+  skip_if_not_installed("bslib", "0.11.0")
+  skip_if_not_installed("shiny", "1.11.1")
+  skip_if_not_installed("jsonlite")
+  skip_if_not_installed("digest")
+
+  bundle <- quail_app_fixture_bundle()
+  model_empty_settings <- batch_scanner(
+    "empty_settings_model_scan",
+    function(b, settings) {
+      ev <- trajectory_events(b)
+      hits <- ev[ev$trajectory_id == "traj-hi", , drop = FALSE]
+      findings <- scanner_findings(
+        event_id = hits$event_id,
+        label = "Model hit",
+        value = list(list(score = 0.85)),
+        explanation = "Detected without settings."
+      )
+      findings$trajectory_id <- hits$trajectory_id
+      scanner_batch_results(findings = findings)
+    },
+    description = "Model detector with empty settings.",
+    required_evidence = "Recorded content.",
+    origin = "model",
+    settings = list()
+  )
+  saved <- investigation_snapshot(
+    bundle,
+    application = "SavedModel",
+    scans = "empty_settings_model_scan",
+    scanners = model_empty_settings
+  )
+  sources <- scans_app_sources(saved)
+
+  shiny::testServer(scans_app_server(sources, investigations = TRUE), {
+    expect_identical(
+      unname(data()$scan_origins[["empty_settings_model_scan"]]),
+      "model"
+    )
+    expect_length(visible(), 4L)
+    session$setInputs(
+      scans_app_facet = list(facet = "scanner_origin", value = "model")
+    )
+    investigation_ack_inputs(session)
+    session$flushReact()
+    expect_identical(data()$info$trajectory_id[visible()], "traj-hi")
+  })
+})
+
+test_that("triage-row click routing prioritizes trajectory inspection over evidence-only handler", {
+  js_path <- system.file("www", "scans-app", "scans-app.js", package = "scans")
+  skip_if(!nzchar(js_path) || !file.exists(js_path))
+  js <- paste(readLines(js_path, warn = FALSE), collapse = "\n")
+  expect_match(
+    js,
+    "[data-scans-event]:not([data-scans-trajectory])",
+    fixed = TRUE
+  )
+})

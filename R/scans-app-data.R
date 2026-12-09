@@ -15,7 +15,8 @@ scans_app_data <- function(
   x,
   scan_config = scans_app_scan_config(),
   analysis = NULL,
-  scanners = NULL
+  scanners = NULL,
+  saved_origins = NULL
 ) {
   info <- trajectory_info(x)
   turns <- trajectory_turns(x)
@@ -79,7 +80,8 @@ scans_app_data <- function(
     scan_origins = scans_app_scan_origins(
       analysis$assessments,
       findings,
-      scanners = scanners
+      scanners = scanners,
+      saved_origins = saved_origins
     ),
     records = records
   )
@@ -308,7 +310,12 @@ scans_app_finding_scores <- function(findings) {
   )
 }
 
-scans_app_scan_origins <- function(assessments, findings, scanners = NULL) {
+scans_app_scan_origins <- function(
+  assessments,
+  findings,
+  scanners = NULL,
+  saved_origins = NULL
+) {
   if (inherits(scanners, "scans_scanner")) {
     scanners <- stats::setNames(list(scanners), scanners$name)
   } else if (
@@ -322,7 +329,8 @@ scans_app_scan_origins <- function(assessments, findings, scanners = NULL) {
   scans <- unique(c(
     if (is.data.frame(assessments)) assessments$scan,
     if (is.data.frame(findings)) findings$scan,
-    names(scanners %||% list())
+    names(scanners %||% list()),
+    names(saved_origins %||% character())
   ))
   scans <- scans[!is.na(scans) & nzchar(scans)]
   if (!length(scans)) {
@@ -345,6 +353,12 @@ scans_app_scan_origins <- function(assessments, findings, scanners = NULL) {
     "builtin",
     ifelse(scans %in% model_scans, "model", "custom")
   )
+  if (length(saved_origins)) {
+    saved_val <- unname(as.character(saved_origins[scans]))
+    valid_saved <- !is.na(saved_val) &
+      saved_val %in% c("builtin", "model", "custom")
+    origins[valid_saved] <- saved_val[valid_saved]
+  }
   stats::setNames(origins, scans)
 }
 

@@ -446,7 +446,37 @@ scans_app_plain_spans_ui <- function(text, spans) {
   htmltools::tagList(parts)
 }
 
-scans_app_pick_literal_match <- function(haystack, needle, approx_start) {
+scans_app_render_plain_text <- function(md_text) {
+  if (!scans_app_has_string(md_text)) {
+    return("")
+  }
+  rendered <- tryCatch(
+    {
+      md <- commonmark::markdown_html(
+        md_text,
+        smart = TRUE,
+        extensions = c("table", "strikethrough", "autolink")
+      )
+      frag <- xml2::read_html(paste0(
+        "<div>",
+        scans_app_sanitize_html(md),
+        "</div>"
+      ))
+      xml2::xml_text(xml2::xml_find_first(frag, "//div"))
+    },
+    error = function(cnd) md_text
+  )
+  if (!grepl("\n$", md_text)) {
+    rendered <- sub("\n$", "", rendered)
+    trail_ws <- regmatches(md_text, regexpr("[ \t]+$", md_text))
+    if (length(trail_ws) == 1L && nzchar(trail_ws)) {
+      rendered <- paste0(rendered, trail_ws)
+    }
+  }
+  rendered
+}
+
+scans_app_pick_literal_match <- function(haystack, needle, expected_start_fn) {
   if (!scans_app_has_string(needle)) {
     return(NULL)
   }
@@ -455,14 +485,18 @@ scans_app_pick_literal_match <- function(haystack, needle, approx_start) {
     return(NULL)
   }
   lens <- attr(hits, "match.length")
-  pick <- which.min(abs(as.integer(hits) - approx_start))
+  pick <- if (length(hits) == 1L) {
+    1L
+  } else {
+    which.min(abs(as.integer(hits) - expected_start_fn()))
+  }
   start <- as.integer(hits[[pick]])
   c(start, start + as.integer(lens[[pick]]) - 1L)
 }
 
 # Map an excerpt into normalized whitespace coordinates back to original
 # indices so line wraps or markdown softbreaks still match cleanly.
-scans_app_ws_norm_match <- function(haystack, needle, approx_start) {
+scans_app_ws_norm_match <- function(haystack, needle, expected_start_fn) {
   if (!nzchar(haystack) || !nzchar(needle)) {
     return(NULL)
   }
@@ -508,7 +542,11 @@ scans_app_ws_norm_match <- function(haystack, needle, approx_start) {
   }
   lens <- attr(hits, "match.length")
   starts <- orig_idx[as.integer(hits)]
-  pick <- which.min(abs(starts - approx_start))
+  pick <- if (length(hits) == 1L) {
+    1L
+  } else {
+    which.min(abs(starts - expected_start_fn()))
+  }
   n_start <- as.integer(hits[[pick]])
   n_end <- n_start + as.integer(lens[[pick]]) - 1L
   c(orig_idx[[n_start]], orig_idx[[n_end]])
@@ -517,41 +555,37 @@ scans_app_ws_norm_match <- function(haystack, needle, approx_start) {
 scans_app_locate_rendered_span <- function(
   rendered_text,
   raw_excerpt,
-  approx_frac
+  prefix_raw = ""
 ) {
   if (!nzchar(rendered_text) || !scans_app_has_string(raw_excerpt)) {
     return(NULL)
   }
-  approx_start <- as.integer(round(approx_frac * nchar(rendered_text))) + 1L
-  hit <- scans_app_pick_literal_match(rendered_text, raw_excerpt, approx_start)
+  cache <- new.env(parent = emptyenv())
+  expected_start_fn <- function() {
+    if (is.null(cache$expected_start)) {
+      cache$expected_start <- nchar(scans_app_render_plain_text(prefix_raw)) +
+        1L
+    }
+    cache$expected_start
+  }
+  hit <- scans_app_pick_literal_match(
+    rendered_text,
+    raw_excerpt,
+    expected_start_fn
+  )
   if (!is.null(hit)) {
     return(hit)
   }
-  rendered_excerpt <- tryCatch(
-    {
-      md <- commonmark::markdown_html(
-        raw_excerpt,
-        smart = TRUE,
-        extensions = c("table", "strikethrough", "autolink")
-      )
-      frag <- xml2::read_html(paste0(
-        "<div>",
-        scans_app_sanitize_html(md),
-        "</div>"
-      ))
-      sub("\n$", "", xml2::xml_text(xml2::xml_find_first(frag, "//div")))
-    },
-    error = function(cnd) raw_excerpt
-  )
+  rendered_excerpt <- scans_app_render_plain_text(raw_excerpt)
   candidates <- unique(c(rendered_excerpt, trimws(rendered_excerpt)))
   for (cand in candidates) {
-    hit <- scans_app_pick_literal_match(rendered_text, cand, approx_start)
+    hit <- scans_app_pick_literal_match(rendered_text, cand, expected_start_fn)
     if (!is.null(hit)) {
       return(hit)
     }
   }
   for (cand in unique(c(rendered_excerpt, raw_excerpt))) {
-    hit <- scans_app_ws_norm_match(rendered_text, cand, approx_start)
+    hit <- scans_app_ws_norm_match(rendered_text, cand, expected_start_fn)
     if (!is.null(hit)) {
       return(hit)
     }
@@ -578,7 +612,6 @@ scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {
   node_texts <- vapply(text_nodes, xml2::xml_text, character(1))
   node_lens <- nchar(node_texts)
   rendered_text <- paste(node_texts, collapse = "")
-  raw_len <- max(nchar(raw_text), 1L)
 
   mapped <- list()
   for (sp in spans) {
@@ -596,11 +629,18 @@ scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {
     ) {
       next
     }
-    raw_excerpt <- substr(raw_text, as.integer(sp$start), as.integer(sp$end))
+    start_pos <- as.integer(sp$start)
+    end_pos <- as.integer(sp$end)
+    raw_excerpt <- substr(raw_text, start_pos, end_pos)
+    prefix_raw <- if (start_pos > 1L) {
+      substr(raw_text, 1L, start_pos - 1L)
+    } else {
+      ""
+    }
     pos <- scans_app_locate_rendered_span(
       rendered_text,
       raw_excerpt,
-      approx_frac = (sp$start - 1L) / raw_len
+      prefix_raw = prefix_raw
     )
     if (!is.null(pos)) {
       sp_rendered <- sp
@@ -691,20 +731,20 @@ scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {
         as.character(htmltools::htmlEscape(substr(txt, cursor, len)))
       )
     }
-    frag <- xml2::read_html(paste0(
-      "<html><body><scans-span-frag>",
-      paste(pieces, collapse = ""),
-      "</scans-span-frag></body></html>"
-    ))
-    frag_root <- xml2::xml_find_first(frag, "//scans-span-frag")
-    anchor_doc <- xml2::read_html(
-      "<html><body><scans-span-anchor></scans-span-anchor></body></html>"
+    frag <- xml2::read_xml(
+      paste0(
+        "<scans-span-frag>",
+        paste(pieces, collapse = ""),
+        "</scans-span-frag>"
+      ),
+      options = character()
     )
+    anchor_doc <- xml2::read_xml("<scans-span-anchor/>")
     holder <- xml2::xml_replace(
       text_nodes[[idx]],
-      xml2::xml_find_first(anchor_doc, "//scans-span-anchor")
+      xml2::xml_root(anchor_doc)
     )
-    for (child in xml2::xml_contents(frag_root)) {
+    for (child in xml2::xml_contents(frag)) {
       xml2::xml_add_sibling(holder, child, .where = "before")
     }
     xml2::xml_remove(holder)
