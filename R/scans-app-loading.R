@@ -144,14 +144,19 @@ scans_app_loading_server <- function(
       return(NULL)
     }
     saved <- current$investigation
-    analysis <- if (!is.null(saved) && !state$rescan_investigation()) {
+    rescanning <- state$rescan_investigation()
+    analysis <- if (!is.null(saved) && !rescanning) {
       saved$analysis
+    }
+    saved_origins <- if (!is.null(saved) && !rescanning) {
+      investigation_scan_origins(saved)
     }
     scans_app_data(
       current$bundle,
       state$scan_config(),
       analysis = analysis,
-      scanners = state$custom_scanners
+      scanners = state$custom_scanners,
+      saved_origins = saved_origins
     )
   })
 

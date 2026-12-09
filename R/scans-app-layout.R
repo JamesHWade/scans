@@ -102,7 +102,8 @@ scans_app_ui <- function(
         scans_app_options_ui(
           investigations = investigations,
           open = is.null(sources$comparison),
-          registry = scanner_registry(scanners)
+          registry = scanner_registry(scanners),
+          scanners = scanners
         )
       )
     ),
@@ -146,7 +147,11 @@ scans_app_ui <- function(
           width = "100%"
         )
       ),
-      scans_app_filter_toolbar(choices, annotations),
+      scans_app_filter_toolbar(
+        choices,
+        annotations,
+        triage = !is.null(sources$triage)
+      ),
       shiny::uiOutput("scans_app_pattern_filter"),
       htmltools::div(
         class = "scans-app-browser-count",
@@ -197,6 +202,7 @@ scans_app_ui <- function(
         bslib::nav_panel_hidden(
           "application",
           if (!is.null(sources$comparison)) scans_app_comparison_ui(sources),
+          if (!is.null(sources$triage)) scans_app_triage_ui(sources$triage),
           shiny::uiOutput("scans_app_performance")
         ),
         bslib::nav_panel_hidden(
@@ -227,7 +233,23 @@ scans_app_ui <- function(
   scans_app_attach_dependency(page)
 }
 
-scans_app_filter_toolbar <- function(choices, annotations = NULL) {
+scans_app_filter_toolbar <- function(
+  choices,
+  annotations = NULL,
+  triage = FALSE
+) {
+  sort_choices <- if (isTRUE(triage)) {
+    c("Triage score" = "triage", scans_app_browser_sort_choices)
+  } else {
+    scans_app_browser_sort_choices
+  }
+  default_sort <- if (isTRUE(triage) && is.null(annotations)) {
+    "triage"
+  } else if (is.null(annotations)) {
+    "findings"
+  } else {
+    "review"
+  }
   bslib::toolbar(
     align = "left",
     width = "100%",
@@ -250,6 +272,7 @@ scans_app_filter_toolbar <- function(choices, annotations = NULL) {
         choices = choices$status
       ),
       bslib::input_switch("scans_app_findings_only", "With findings"),
+      shiny::uiOutput("scans_app_score_filter"),
       if (!is.null(annotations)) {
         htmltools::tagList(
           bslib::input_switch("scans_app_annotated_only", "Annotated"),
@@ -281,8 +304,8 @@ scans_app_filter_toolbar <- function(choices, annotations = NULL) {
     scans_app_toolbar_select(
       "scans_app_sort",
       "Order",
-      choices = scans_app_browser_sort_choices,
-      selected = if (is.null(annotations)) "findings" else "review"
+      choices = sort_choices,
+      selected = default_sort
     )
   )
 }
@@ -345,13 +368,17 @@ scans_app_attach_dependency <- function(page) {
 scans_app_options_ui <- function(
   investigations = FALSE,
   open = TRUE,
-  registry = scan_registry()
+  registry = scan_registry(),
+  scanners = NULL
 ) {
   panels <- list()
   if (isTRUE(investigations)) {
     panels <- c(panels, list(scans_app_investigation_panel(open = open)))
   }
-  panels <- c(panels, list(scans_app_scanner_panel(registry)))
+  panels <- c(
+    panels,
+    list(scans_app_scanner_panel(registry, scanners = scanners))
+  )
   htmltools::div(
     class = "scans-app-options-body",
     do.call(
@@ -372,8 +399,14 @@ scans_app_options_ui <- function(
 }
 
 # Changing scan settings recomputes findings from the loaded bundle.
-scans_app_scanner_panel <- function(registry = scan_registry()) {
-  choices <- stats::setNames(registry$scan, scans_app_scan_label(registry))
+scans_app_scanner_panel <- function(
+  registry = scan_registry(),
+  scanners = NULL
+) {
+  choices <- stats::setNames(
+    registry$scan,
+    scans_app_scan_label(registry, scanners = scanners)
+  )
   bslib::accordion_panel(
     "Scans",
     icon = NULL,
@@ -410,11 +443,38 @@ scans_app_scanner_panel <- function(registry = scan_registry()) {
   )
 }
 
-scans_app_scan_label <- function(registry) {
+scans_app_scan_label <- function(registry, scanners = NULL) {
+  if (inherits(scanners, "scans_scanner")) {
+    scanners <- stats::setNames(list(scanners), scanners$name)
+  } else if (
+    is.list(scanners) && length(scanners) > 0L && is.null(names(scanners))
+  ) {
+    scanners <- stats::setNames(
+      scanners,
+      vapply(scanners, function(x) x$name, character(1))
+    )
+  }
+  origins <- scans_app_scan_origins(NULL, NULL, scanners = scanners)
+  suffix <- vapply(
+    registry$scan,
+    function(name) {
+      origin <- if (name %in% names(origins)) origins[[name]] else NA_character_
+      if (is.na(origin) || identical(origin, "builtin")) {
+        ""
+      } else if (identical(origin, "model")) {
+        model <- scanners[[name]]$settings$model
+        paste0(" \u00b7 ", if (scans_app_has_string(model)) model else "model")
+      } else {
+        " \u00b7 custom"
+      }
+    },
+    character(1)
+  )
   paste0(
     gsub("_", " ", registry$scan),
     " \u00b7 ",
-    registry$severity
+    registry$severity,
+    suffix
   )
 }
 

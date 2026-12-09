@@ -1,8 +1,9 @@
-scans_app_transcript_ui <- function(data, index) {
+scans_app_transcript_ui <- function(data, index, triage = NULL) {
   if (is.null(index)) {
     return(scans_app_empty_ui("Select a trajectory to inspect its path."))
   }
   id <- data$info$trajectory_id[[index]]
+  spans <- scans_app_trajectory_spans(data, id, triage = triage)
   turn_rows <- which(data$turns$trajectory_id == id)
   turn_rows <- turn_rows[
     order(
@@ -57,7 +58,8 @@ scans_app_transcript_ui <- function(data, index) {
             rows,
             pairs,
             data$turns,
-            chip = chips[[turn_id]]
+            chip = chips[[turn_id]],
+            spans = spans
           )
         ))
       }
@@ -69,7 +71,8 @@ scans_app_transcript_ui <- function(data, index) {
           data$events,
           rows,
           pairs,
-          data$turns
+          data$turns,
+          spans = spans
         )
       )
     })
@@ -175,11 +178,16 @@ scans_app_event_rows_ui <- function(
   events,
   rows,
   pairs = integer(),
-  turns = NULL
+  turns = NULL,
+  spans = NULL
 ) {
   htmltools::tagList(lapply(rows, function(row) {
     result <- unname(pairs[as.character(row)])
-    ui <- scans_app_event_ui(events[row, , drop = FALSE], row)
+    ev_id <- events$event_id[[row]]
+    ev_spans <- if (!is.null(spans) && scans_app_has_string(ev_id)) {
+      spans[[ev_id]]
+    }
+    ui <- scans_app_event_ui(events[row, , drop = FALSE], row, spans = ev_spans)
     if (!length(result) || is.na(result)) {
       return(ui)
     }
@@ -209,12 +217,13 @@ scans_app_event_group_ui <- function(
   events,
   rows,
   pairs = integer(),
-  turns = NULL
+  turns = NULL,
+  spans = NULL
 ) {
   htmltools::tags$section(
     class = "scans-app-event-group",
     htmltools::tags$h2(title),
-    scans_app_event_rows_ui(events, rows, pairs, turns)
+    scans_app_event_rows_ui(events, rows, pairs, turns, spans = spans)
   )
 }
 
@@ -225,7 +234,8 @@ scans_app_turn_ui <- function(
   rows,
   pairs = integer(),
   turns = NULL,
-  chip = NULL
+  chip = NULL,
+  spans = NULL
 ) {
   role <- scans_app_first_string(turn$role[[1L]], "unknown")
   internal <- isTRUE(turn$metadata[[1L]]$commons_internal)
@@ -246,7 +256,7 @@ scans_app_turn_ui <- function(
         compact = TRUE
       )
     } else {
-      scans_app_event_rows_ui(events, rows, pairs, turns)
+      scans_app_event_rows_ui(events, rows, pairs, turns, spans = spans)
     }
   )
   meta <- scans_app_turn_meta(turn)
@@ -354,20 +364,20 @@ scans_app_notable_status_badge <- function(status) {
   scans_app_status_badge(status)
 }
 
-scans_app_event_ui <- function(event, row) {
+scans_app_event_ui <- function(event, row, spans = NULL) {
   type <- scans_app_first_string(event$event_type[[1L]], "event")
   if (type %in% c("tool_call", "tool_result")) {
     return(scans_app_tool_event_ui(event, row, type))
   }
   if (identical(type, "content")) {
-    return(scans_app_content_event_ui(event, row))
+    return(scans_app_content_event_ui(event, row, spans = spans))
   }
   scans_app_aside_event_ui(event, row, type)
 }
 
-scans_app_content_event_ui <- function(event, row) {
+scans_app_content_event_ui <- function(event, row, spans = NULL) {
   content <- htmltools::tagList(
-    scans_app_markdown(event$text[[1L]]),
+    scans_app_markdown(event$text[[1L]], spans = spans),
     scans_app_event_value_ui(event),
     scans_app_event_error_ui(event)
   )
@@ -510,4 +520,97 @@ scans_app_event_meta <- function(event) {
     values,
     seq_along(values)
   ))
+}
+
+scans_app_trajectory_spans <- function(data, id, triage = NULL) {
+  out <- list()
+  events <- data$events
+  build_span <- function(ev_id, span, finding_id, severity, label, score = NA) {
+    if (
+      !scans_app_has_string(ev_id) ||
+        !is.numeric(span) ||
+        length(span) != 2L ||
+        !all(is.finite(span)) ||
+        !all(span == floor(span))
+    ) {
+      return(NULL)
+    }
+    ev_row <- match(ev_id, events$event_id)
+    if (is.na(ev_row)) {
+      return(NULL)
+    }
+    txt <- events$text[[ev_row]]
+    if (
+      !scans_app_has_string(txt) ||
+        span[[1L]] < 1 ||
+        span[[1L]] > span[[2L]] ||
+        span[[2L]] > nchar(txt)
+    ) {
+      return(NULL)
+    }
+    score_txt <- if (
+      is.numeric(score) && length(score) == 1L && is.finite(score)
+    ) {
+      sprintf(" (Score %.2f)", score)
+    } else {
+      ""
+    }
+    list(
+      start = as.integer(span[[1L]]),
+      end = as.integer(span[[2L]]),
+      finding_id = finding_id,
+      severity = severity,
+      tooltip = paste0(label, score_txt, " \u2014 jump to finding")
+    )
+  }
+
+  findings <- data$findings[data$findings$trajectory_id == id, , drop = FALSE]
+  for (i in seq_len(nrow(findings))) {
+    val <- findings$value[[i]]
+    if (is.list(val) && !is.null(val$char_span)) {
+      ev_id <- findings$event_id[[i]]
+      item <- build_span(
+        ev_id = ev_id,
+        span = val$char_span,
+        finding_id = findings$finding_id[[i]],
+        severity = findings$severity[[i]],
+        label = scans_app_first_string(
+          findings$label[[i]],
+          findings$scan[[i]]
+        ),
+        score = val$score
+      )
+      if (!is.null(item)) {
+        out[[ev_id]] <- c(out[[ev_id]], list(item))
+      }
+    }
+  }
+
+  if (
+    !is.null(triage) &&
+      is.data.frame(triage$all_scores) &&
+      "char_span" %in% names(triage$all_scores)
+  ) {
+    t_rows <- triage$all_scores[
+      triage$all_scores$trajectory_id == id,
+      ,
+      drop = FALSE
+    ]
+    for (i in seq_len(nrow(t_rows))) {
+      ev_id <- t_rows$event_id[[i]]
+      item <- build_span(
+        ev_id = ev_id,
+        span = t_rows$char_span[[i]],
+        finding_id = paste0("triage:", ev_id),
+        severity = "triage",
+        label = "Triage criterion",
+        score = t_rows$score[[i]]
+      )
+      if (!is.null(item)) {
+        out[[ev_id]] <- c(out[[ev_id]], list(item))
+      }
+    }
+  }
+
+  out
 }

@@ -146,6 +146,8 @@ scans_app_export_server <- function(input, output, session, state) {
     report_query_names_user(state$view()$query, state$data()$records$user)
   })
   state$link <- shiny::reactive({
+    min_score <- state$min_score_filter()
+    triage_cutoff <- state$triage_cutoff_active()
     scans_app_link(
       link_base(),
       state$application(),
@@ -153,7 +155,22 @@ scans_app_export_server <- function(input, output, session, state) {
         scans_app_view_scope(state$view()),
         list(
           review = state$review_filter()$state,
-          review_label = state$review_filter()$label
+          review_label = state$review_filter()$label,
+          min_score = if (
+            is.numeric(min_score) &&
+              length(min_score) == 1L &&
+              is.finite(min_score) &&
+              min_score > 0
+          ) {
+            sprintf("%.2f", min_score)
+          },
+          triage_cutoff = if (
+            is.numeric(triage_cutoff) &&
+              length(triage_cutoff) == 1L &&
+              is.finite(triage_cutoff)
+          ) {
+            sprintf("%.2f", triage_cutoff)
+          }
         ),
         state$facets()
       ),
@@ -192,7 +209,9 @@ scans_app_export_server <- function(input, output, session, state) {
       } else if (
         !scans_app_same_view(view, saved$view) ||
           length(state$facets()) ||
-          length(state$review_filter())
+          length(state$review_filter()) ||
+          isTRUE(state$min_score_filter() > 0) ||
+          !is.null(state$triage_cutoff_active())
       ) {
         "the view was changed in the app since this revision was saved, so no saved revision describes it."
       }
@@ -226,6 +245,8 @@ scans_app_export_server <- function(input, output, session, state) {
           view = view,
           facets = state$facets(),
           review = state$review_filter(),
+          min_score = state$min_score_filter(),
+          triage_cutoff = state$triage_cutoff_active(),
           annotated_label = scans_app_annotated_label(saved, state$has_store),
           store_membership = store_membership,
           progress = state$review_progress(),

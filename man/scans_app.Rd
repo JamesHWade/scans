@@ -10,7 +10,8 @@ scans_app(
   investigations = inherits(x, "scans_investigation"),
   reviews = FALSE,
   chat_factory = NULL,
-  scanners = NULL
+  scanners = NULL,
+  triage = NULL
 )
 }
 \arguments{
@@ -40,16 +41,22 @@ for example \code{function() ellmer::chat_openai()}. Defaults to \code{NULL}, wh
 omits Ask. Tools configured on this client are replaced with the bounded
 scans tools; its system prompt is retained with evidence instructions.}
 
-\item{scanners}{Optional custom scanners: one \code{\link[=scanner]{scanner()}} or a list of
-them. They appear with the built-in scans in Options, run with them on
-the loaded bundle, and their findings and assessment status are shown the
-same way. A saved investigation shows its saved custom results without
-them; applying current scanners reruns only the scanners supplied here.
-Scanners that could never run are refused rather than ignored: with a
-single saved investigation opened with \code{investigations = FALSE}, and
-with a comparison, whose sides are the saved analyses it compares (rerun
-each side with \code{\link[=investigation_snapshot]{investigation_snapshot()}} and compare again). Custom
-scanners are deterministic functions, so browsing never calls a model.}
+\item{scanners}{Optional custom or model-backed scanners: one \code{\link[=scanner]{scanner()}},
+\code{\link[=batch_scanner]{batch_scanner()}}, or \code{\link[=quail_scanner]{quail_scanner()}}, or a list of them. They appear with
+the built-in scans in Options, run with them on the loaded bundle, and their
+findings, scores, verbatim \code{char_span} excerpts, and assessment status are
+shown in the evidence and transcript views. A saved investigation shows its
+saved results offline without resupplying them; applying current scanners
+reruns only the scanners supplied here. Scanners that could never run are
+refused rather than ignored: with a single saved investigation opened with
+\code{investigations = FALSE}, and with a comparison, whose sides are the saved
+analyses it compares (rerun each side with \code{\link[=investigation_snapshot]{investigation_snapshot()}} and
+compare again).}
+
+\item{triage}{Optional \code{\link[=triage_trajectories]{triage_trajectories()}} result paired with a single
+bundle or saved investigation. Enables an interactive Triage workbench
+with score distribution, cutoff filtering, \verb{Triage score} sorting, and
+inline highlighted triage excerpts. Defaults to \code{NULL}.}
 }
 \value{
 A \code{\link[shiny:shinyApp]{shiny::shinyApp()}} object. Calling \code{scans_app()} at the console
@@ -183,6 +190,17 @@ opening of another investigation and no "Apply current scanners", so each
 side keeps the analysis the comparison reports. Ask evidence from the other
 side switches to that side, and a comparison link leaves any investigation
 opened over a side.
+}
+
+\section{Triage workbench}{
+
+Pass a calibrated \code{\link[=triage_trajectories]{triage_trajectories()}} result via \code{triage} alongside a
+single bundle or saved investigation to open an interactive Triage workbench
+above the overview: inspect the criterion and score decile histogram, scrub
+the minimum score cutoff (optionally syncing it to the sidebar browser list),
+jump directly to ranked excerpts highlighted inline in the transcript, and
+review excluded trajectories with their pre-inference gate reasons. Browsing
+the triage workbench runs zero model or GPU calls.
 }
 
 \section{Posit Connect}{

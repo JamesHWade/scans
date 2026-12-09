@@ -94,7 +94,13 @@ scans_tools_context <- function(x, trajectory_ids = NULL, scanners = NULL) {
   }
   scans_tools_ids(trajectory_ids, ids)
   settings <- if (saved) x$settings else scans_app_scan_config()
-  data <- scans_app_data(bundle, settings, if (saved) x$analysis, scanners)
+  data <- scans_app_data(
+    bundle,
+    settings,
+    if (saved) x$analysis,
+    scanners,
+    saved_origins = if (saved) investigation_scan_origins(x)
+  )
   list(
     bundle = bundle,
     data = data,

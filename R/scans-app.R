@@ -117,6 +117,15 @@
 #' side switches to that side, and a comparison link leaves any investigation
 #' opened over a side.
 #'
+#' @section Triage workbench:
+#' Pass a calibrated [triage_trajectories()] result via `triage` alongside a
+#' single bundle or saved investigation to open an interactive Triage workbench
+#' above the overview: inspect the criterion and score decile histogram, scrub
+#' the minimum score cutoff (optionally syncing it to the sidebar browser list),
+#' jump directly to ranked excerpts highlighted inline in the transcript, and
+#' review excluded trajectories with their pre-inference gate reasons. Browsing
+#' the triage workbench runs zero model or GPU calls.
+#'
 #' @section Posit Connect:
 #' Use [scans_app_connect()] when Connect content observability is enabled. It
 #' reads native OTLP traces for named deployed applications and supplies the
@@ -141,20 +150,25 @@
 #' @param investigations Whether to enable investigation save, upload, and
 #'   rescan controls. Defaults to `TRUE` for a single saved investigation and
 #'   `FALSE` for other inputs. Set explicitly for named sources or lazy loaders.
-#' @param scanners Optional custom scanners: one [scanner()] or a list of
-#'   them. They appear with the built-in scans in Options, run with them on
-#'   the loaded bundle, and their findings and assessment status are shown the
-#'   same way. A saved investigation shows its saved custom results without
-#'   them; applying current scanners reruns only the scanners supplied here.
-#'   Scanners that could never run are refused rather than ignored: with a
-#'   single saved investigation opened with `investigations = FALSE`, and
-#'   with a comparison, whose sides are the saved analyses it compares (rerun
-#'   each side with [investigation_snapshot()] and compare again). Custom
-#'   scanners are deterministic functions, so browsing never calls a model.
+#' @param scanners Optional custom or model-backed scanners: one [scanner()],
+#'   [batch_scanner()], or [quail_scanner()], or a list of them. They appear with
+#'   the built-in scans in Options, run with them on the loaded bundle, and their
+#'   findings, scores, verbatim `char_span` excerpts, and assessment status are
+#'   shown in the evidence and transcript views. A saved investigation shows its
+#'   saved results offline without resupplying them; applying current scanners
+#'   reruns only the scanners supplied here. Scanners that could never run are
+#'   refused rather than ignored: with a single saved investigation opened with
+#'   `investigations = FALSE`, and with a comparison, whose sides are the saved
+#'   analyses it compares (rerun each side with [investigation_snapshot()] and
+#'   compare again).
 #' @param chat_factory Optional zero-argument function returning an ellmer chat,
 #'   for example `function() ellmer::chat_openai()`. Defaults to `NULL`, which
 #'   omits Ask. Tools configured on this client are replaced with the bounded
 #'   scans tools; its system prompt is retained with evidence instructions.
+#' @param triage Optional [triage_trajectories()] result paired with a single
+#'   bundle or saved investigation. Enables an interactive Triage workbench
+#'   with score distribution, cutoff filtering, `Triage score` sorting, and
+#'   inline highlighted triage excerpts. Defaults to `NULL`.
 #'
 #' @returns A [shiny::shinyApp()] object. Calling `scans_app()` at the console
 #'   launches the app; the returned object can also be served from an `app.R`.
@@ -184,11 +198,14 @@ scans_app <- function(
   investigations = inherits(x, "scans_investigation"),
   reviews = FALSE,
   chat_factory = NULL,
-  scanners = NULL
+  scanners = NULL,
+  triage = NULL
 ) {
   sources <- scans_app_sources(x)
   scanners <- scanner_check_list(scanners, rlang::current_env())
   scans_app_check_scanners(x, scanners, investigations)
+  scans_app_check_triage(x, sources, triage)
+  sources$triage <- triage
   scans_app_check_packages()
   scans_app_check_annotations(annotations)
   rlang::check_bool(investigations)
@@ -214,6 +231,54 @@ scans_app <- function(
     ),
     onStart = if (investigations || reviews) scans_app_investigation_start
   )
+}
+
+scans_app_check_triage <- function(
+  x,
+  sources,
+  triage,
+  call = rlang::caller_env()
+) {
+  if (is.null(triage)) {
+    return(invisible())
+  }
+  if (
+    !inherits(triage, "scans_triage") ||
+      !is.data.frame(triage$ranked) ||
+      !is.data.frame(triage$all_scores) ||
+      !is.data.frame(triage$unassessed) ||
+      !is.list(triage$meta)
+  ) {
+    scans_abort(
+      c(
+        "{.arg triage} must be a result from {.fn triage_trajectories}.",
+        "x" = "It is {.obj_type_friendly {triage}}."
+      ),
+      class = "scans_error_app_triage",
+      call = call
+    )
+  }
+  if (inherits(x, "scans_comparison")) {
+    scans_abort(
+      c(
+        "{.arg triage} cannot be used with a comparison.",
+        i = "Open a single {.cls TrajectoryBundle} or {.cls scans_investigation} to pair with a triage result."
+      ),
+      class = "scans_error_app_triage",
+      call = call
+    )
+  }
+  if (length(sources$sources) > 1L) {
+    scans_abort(
+      c(
+        "{.arg triage} pairs with a single application source, not a multi-source list.",
+        i = "Pass one {.cls TrajectoryBundle} or {.cls scans_investigation} as {.arg x}."
+      ),
+      class = "scans_error_app_triage",
+      call = call
+    )
+  }
+  invisible()
 }
 
 # Custom scanners run only on a bundle or when a saved investigation is

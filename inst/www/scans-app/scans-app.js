@@ -18,6 +18,9 @@
     document.querySelectorAll('.scans-app-evidence-active').forEach(function (node) {
       node.classList.remove('scans-app-evidence-active');
     });
+    document.querySelectorAll('.scans-app-span-active').forEach(function (node) {
+      node.classList.remove('scans-app-span-active');
+    });
     var node = target;
     while (node) {
       if (node.tagName === 'DETAILS') node.open = true;
@@ -27,8 +30,21 @@
     setMobilePane('scans_app_browser_pane', false);
     setMobilePane('scans_app_investigation_pane', false);
     target.classList.add('scans-app-evidence-active');
-    target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    var matchedMark = null;
+    if (pending.finding_id) {
+      target.querySelectorAll('mark[data-scans-finding]').forEach(function (mark) {
+        if (mark.dataset.scansFinding === pending.finding_id) {
+          mark.classList.add('scans-app-span-active');
+          if (!matchedMark) matchedMark = mark;
+        }
+      });
+    }
+    if (matchedMark) {
+      matchedMark.scrollIntoView({ block: 'center', behavior: 'instant' });
+    } else {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
     if (state.returnTo && document.contains(state.returnTo)) {
       var back = document.getElementById('scans-app-return-to-evidence');
       if (back) back.remove();
@@ -49,6 +65,31 @@
       window.history.replaceState(null, '', base + '?event=' + encodeURIComponent(pending.event_id));
     }
     state.pendingEvidence = null;
+  }
+
+  function revealFindingCard(findingId) {
+    if (!findingId) return;
+    setMobilePane('scans_app_investigation_pane', true);
+    var tabLink = document.querySelector('#scans_app_investigation_tab a[data-value="findings"]');
+    if (tabLink && !tabLink.classList.contains('active')) {
+      tabLink.click();
+    }
+    document.querySelectorAll('.scans-app-finding-active').forEach(function (node) {
+      node.classList.remove('scans-app-finding-active');
+    });
+    var card = null;
+    if (findingId.indexOf('triage:') === 0) {
+      card = document.getElementById('scans-app-triage-card');
+    } else {
+      card = Array.prototype.find.call(
+        document.querySelectorAll('[data-scans-finding-card]'),
+        function (node) { return node.dataset.scansFindingCard === findingId; }
+      );
+    }
+    if (card) {
+      card.classList.add('scans-app-finding-active');
+      card.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function applySelection() {
@@ -225,6 +266,14 @@
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
+      if (event.key === "Enter" || event.key === " ") {
+        var interactive = event.target.closest && event.target.closest("mark[data-scans-finding], [data-scans-event][role='button']");
+        if (interactive) {
+          event.preventDefault();
+          interactive.click();
+          return;
+        }
+      }
       if (isTyping(event.target)) return;
       var bar = event.target.closest && event.target.closest(".scans-app-bar");
       if (bar && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -294,12 +343,33 @@
         );
         return;
       }
-      var evidence = event.target.closest('[data-scans-event]');
+      var mark = event.target.closest("mark[data-scans-finding]");
+      if (mark) {
+        event.preventDefault();
+        revealFindingCard(mark.dataset.scansFinding);
+        return;
+      }
+      var evidence = event.target.closest('[data-scans-event]:not([data-scans-trajectory])');
       if (evidence) {
         event.preventDefault();
         state.returnTo = evidence;
-        state.pendingEvidence = { id: evidence.getAttribute('href').slice(1), event_id: evidence.dataset.scansEvent };
+        var href = evidence.getAttribute('href') || evidence.dataset.scansEventHref || '';
+        state.pendingEvidence = {
+          id: href.slice(1),
+          event_id: evidence.dataset.scansEvent,
+          finding_id: evidence.dataset.scansFinding || null
+        };
         revealEvidence();
+        return;
+      }
+      var triageBin = event.target.closest('[data-scans-triage-threshold]');
+      if (triageBin) {
+        event.preventDefault();
+        Shiny.setInputValue(
+          'scans_app_triage_bin',
+          { threshold: Number(triageBin.dataset.scansTriageThreshold), nonce: Date.now() },
+          { priority: 'event' }
+        );
         return;
       }
       // The innermost facet wins, so a failed-calls cell inside a tool row
@@ -360,7 +430,15 @@
       }
       var trajectory = event.target.closest("[data-scans-trajectory]");
       if (trajectory) {
-        Shiny.setInputValue("scans_app_inspect", trajectory.dataset.scansTrajectory, {
+        var inspectValue = trajectory.dataset.scansEvent
+          ? {
+              trajectory_id: trajectory.dataset.scansTrajectory,
+              event_id: trajectory.dataset.scansEvent,
+              finding_id: trajectory.dataset.scansFinding || null,
+              nonce: Date.now()
+            }
+          : trajectory.dataset.scansTrajectory;
+        Shiny.setInputValue("scans_app_inspect", inspectValue, {
           priority: "event"
         });
         return;

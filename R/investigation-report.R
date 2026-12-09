@@ -146,7 +146,12 @@ investigation_report <- function(
     report_abort("{.arg include_errors} must be TRUE or FALSE.")
   }
   report_check_url(app_url)
-  data <- scans_app_data(x$bundle, x$settings, analysis = x$analysis)
+  data <- scans_app_data(
+    x$bundle,
+    x$settings,
+    analysis = x$analysis,
+    saved_origins = investigation_scan_origins(x)
+  )
   ids <- data$info$trajectory_id
   indices <- scans_app_view_indices(
     data,
@@ -530,6 +535,8 @@ report_build <- function(data, indices, context) {
   view <- context$view
   facets <- context[["facets"]] %||% list()
   review <- context[["review"]] %||% list()
+  min_score <- context$min_score
+  triage_cutoff <- context$triage_cutoff
 
   query_hidden <- !include_users &&
     report_query_names_user(view$query, data$records$user)
@@ -538,7 +545,9 @@ report_build <- function(data, indices, context) {
     view,
     facets,
     review,
-    context$annotated_label %||% "Annotated only"
+    context$annotated_label %||% "Annotated only",
+    min_score = min_score,
+    triage_cutoff = triage_cutoff
   )
   if (query_hidden) {
     labels[["query"]] <- report_query_hidden_label
@@ -562,7 +571,25 @@ report_build <- function(data, indices, context) {
       context$application,
       c(
         scans_app_view_scope(link_view),
-        list(review = review$state, review_label = review$label),
+        list(
+          review = review$state,
+          review_label = review$label,
+          min_score = if (
+            is.numeric(min_score) &&
+              length(min_score) == 1L &&
+              is.finite(min_score) &&
+              min_score > 0
+          ) {
+            sprintf("%.2f", min_score)
+          },
+          triage_cutoff = if (
+            is.numeric(triage_cutoff) &&
+              length(triage_cutoff) == 1L &&
+              is.finite(triage_cutoff)
+          ) {
+            sprintf("%.2f", triage_cutoff)
+          }
+        ),
         link_facets
       )
     )
@@ -735,6 +762,9 @@ report_build <- function(data, indices, context) {
     },
     if (!is.null(open_link) && length(review)) {
       "The review filter depends on the annotation store of the app the link is opened in. An app without that store says so and shows a wider cohort."
+    },
+    if (!is.null(open_link) && !is.null(triage_cutoff)) {
+      "The triage cutoff depends on the triage result of the app the link is opened in. An app without that triage result says so and shows a wider cohort."
     },
     if (!is.null(open_link) && query_hidden) {
       "Links leave out the text filter because its term matches a user identifier. They still clear every other filter, so they open the cohort the other filters select: wider than this report describes."

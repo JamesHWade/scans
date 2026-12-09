@@ -15,7 +15,8 @@ scans_app_data <- function(
   x,
   scan_config = scans_app_scan_config(),
   analysis = NULL,
-  scanners = NULL
+  scanners = NULL,
+  saved_origins = NULL
 ) {
   info <- trajectory_info(x)
   turns <- trajectory_turns(x)
@@ -76,6 +77,12 @@ scans_app_data <- function(
       route_exchanges(x)
     },
     noun = scans_app_noun(info$source_type),
+    scan_origins = scans_app_scan_origins(
+      analysis$assessments,
+      findings,
+      scanners = scanners,
+      saved_origins = saved_origins
+    ),
     records = records
   )
 }
@@ -111,6 +118,7 @@ scans_app_records <- function(info, turns, events, findings, summaries) {
       n_events = integer(),
       n_findings = integer(),
       n_errors = integer(),
+      max_score = numeric(),
       started_at = as.POSIXct(character(), tz = "UTC"),
       active_at = as.POSIXct(character(), tz = "UTC"),
       parent_trajectory_id = character(),
@@ -143,6 +151,13 @@ scans_app_records <- function(info, turns, events, findings, summaries) {
     finding_groups[findings$severity %in% "error"],
     nbins = length(ids)
   )
+  finding_scores <- scans_app_finding_scores(findings)
+  max_score <- rep(NA_real_, length(ids))
+  scored_rows <- which(is.finite(finding_scores) & !is.na(finding_groups))
+  if (length(scored_rows) > 0L) {
+    by_traj <- split(finding_scores[scored_rows], finding_groups[scored_rows])
+    max_score[as.integer(names(by_traj))] <- vapply(by_traj, max, numeric(1))
+  }
   users <- vapply(info$metadata, scans_app_metadata_user, character(1))
   search <- vapply(
     seq_along(ids),
@@ -173,6 +188,7 @@ scans_app_records <- function(info, turns, events, findings, summaries) {
     n_events = summaries$n_events,
     n_findings = n_findings,
     n_errors = n_errors,
+    max_score = max_score,
     started_at = info$started_at,
     # Sources that keep no start still record when they were last active.
     active_at = as.POSIXct(
@@ -212,6 +228,7 @@ scans_app_sort_choices <- c(
   "Newest first" = "newest",
   "Oldest first" = "oldest",
   "Most findings" = "findings",
+  "Highest score" = "score",
   "Most events" = "longest"
 )
 
@@ -240,6 +257,22 @@ scans_app_order_records <- function(records, indices, sort = "newest") {
       subset$index,
       method = "radix"
     ),
+    score = {
+      scores <- if ("max_score" %in% names(subset)) {
+        subset$max_score
+      } else {
+        rep(NA_real_, nrow(subset))
+      }
+      order(
+        !is.finite(scores),
+        -ifelse(is.finite(scores), scores, -Inf),
+        -subset$n_errors,
+        -subset$n_findings,
+        -ifelse(is.na(started), -Inf, started),
+        subset$index,
+        method = "radix"
+      )
+    },
     longest = order(
       -subset$n_events,
       -subset$n_turns,
@@ -253,6 +286,80 @@ scans_app_order_records <- function(records, indices, sort = "newest") {
     )
   )
   indices[ordering]
+}
+
+scans_app_finding_scores <- function(findings) {
+  if (!is.data.frame(findings) || nrow(findings) == 0L) {
+    return(numeric())
+  }
+  vapply(
+    findings$value,
+    function(val) {
+      if (
+        is.list(val) &&
+          is.numeric(val$score) &&
+          length(val$score) == 1L &&
+          is.finite(val$score)
+      ) {
+        as.numeric(val$score)
+      } else {
+        NA_real_
+      }
+    },
+    numeric(1)
+  )
+}
+
+scans_app_scan_origins <- function(
+  assessments,
+  findings,
+  scanners = NULL,
+  saved_origins = NULL
+) {
+  if (inherits(scanners, "scans_scanner")) {
+    scanners <- stats::setNames(list(scanners), scanners$name)
+  } else if (
+    is.list(scanners) && length(scanners) > 0L && is.null(names(scanners))
+  ) {
+    scanners <- stats::setNames(
+      scanners,
+      vapply(scanners, function(x) x$name, character(1))
+    )
+  }
+  scans <- unique(c(
+    if (is.data.frame(assessments)) assessments$scan,
+    if (is.data.frame(findings)) findings$scan,
+    names(scanners %||% list()),
+    names(saved_origins %||% character())
+  ))
+  scans <- scans[!is.na(scans) & nzchar(scans)]
+  if (!length(scans)) {
+    return(character())
+  }
+  builtin <- scan_registry()$scan
+  model_declared <- scanner_model_names(scanners)
+  model_in_settings <- character()
+  if (is.data.frame(assessments) && nrow(assessments) > 0L) {
+    has_model <- vapply(
+      assessments$settings,
+      function(s) is.list(s) && scans_app_has_string(s$model),
+      logical(1)
+    )
+    model_in_settings <- unique(assessments$scan[has_model])
+  }
+  model_scans <- unique(c(model_declared, model_in_settings))
+  origins <- ifelse(
+    scans %in% builtin,
+    "builtin",
+    ifelse(scans %in% model_scans, "model", "custom")
+  )
+  if (length(saved_origins)) {
+    saved_val <- unname(as.character(saved_origins[scans]))
+    valid_saved <- !is.na(saved_val) &
+      saved_val %in% c("builtin", "model", "custom")
+    origins[valid_saved] <- saved_val[valid_saved]
+  }
+  stats::setNames(origins, scans)
 }
 
 scans_app_search_string <- function(...) {

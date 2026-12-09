@@ -141,6 +141,52 @@ scans_app_navigation_server <- function(
           session = session
         )
       }
+      scores <- scans_app_scope_scores(
+        scope,
+        current,
+        has_triage = !is.null(state$triage)
+      )
+      state$min_score_filter(scores$min_score %||% 0)
+      if (!is.null(input$scans_app_min_score)) {
+        shiny::updateSliderInput(
+          session,
+          "scans_app_min_score",
+          value = scores$min_score %||% 0
+        )
+      }
+      if (!is.null(state$triage)) {
+        if (!is.null(scores$triage_cutoff)) {
+          state$triage_threshold(scores$triage_cutoff)
+          state$triage_browser_sync(TRUE)
+          shiny::updateSliderInput(
+            session,
+            "scans_app_triage_threshold",
+            value = scores$triage_cutoff
+          )
+          bslib::update_switch(
+            "scans_app_triage_filter_browser",
+            value = TRUE,
+            session = session
+          )
+        } else {
+          state$triage_browser_sync(FALSE)
+          if (isTRUE(input$scans_app_triage_filter_browser)) {
+            bslib::update_switch(
+              "scans_app_triage_filter_browser",
+              value = FALSE,
+              session = session
+            )
+          }
+        }
+      }
+      if (!is.null(scores$notice)) {
+        shiny::showNotification(
+          scores$notice,
+          duration = NULL,
+          type = "warning",
+          session = session
+        )
+      }
     }
     index <- match(target$trajectory_id %||% NA, current$info$trajectory_id)
     if (!is.na(index)) {

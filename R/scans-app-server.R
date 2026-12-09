@@ -33,7 +33,13 @@ scans_app_server <- function(
     facets <- shiny::reactiveVal(list())
     has_store <- !is.null(annotations)
     review_labels <- annotations$labels
-    default_sort <- if (has_store) "review" else "findings"
+    default_sort <- if (has_store) {
+      "review"
+    } else if (!is.null(sources$triage)) {
+      "triage"
+    } else {
+      "findings"
+    }
 
     scans_app_loading_server(
       input,
@@ -46,6 +52,7 @@ scans_app_server <- function(
       clock,
       schedule
     )
+    scans_app_triage_server(input, output, session, state, sources)
     review_state <- if (reviews) {
       scans_app_review_server(
         input,
