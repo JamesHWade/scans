@@ -115,7 +115,8 @@ scans_app_performance_data <- function(
       review_next = cohort_review_next(queue, data$findings, patterns),
       queue = queue,
       progress = progress %||% cohort_review_progress(queue),
-      noun = data$noun %||% scans_app_noun(data$info$source_type)
+      noun = data$noun %||% scans_app_noun(data$info$source_type),
+      scan_origins = data$scan_origins
     ),
     trajectories = summaries
   )
@@ -200,6 +201,19 @@ scans_app_pattern_evidence <- function(findings) {
   }
   if (scan == "run_intervention") {
     return(scans_app_intervention_evidence(findings))
+  }
+  scores <- scans_app_finding_scores(findings)
+  finite_scores <- scores[is.finite(scores)]
+  if (length(finite_scores) > 0L) {
+    if (nrow(findings) == 1L) {
+      return(sprintf("1 finding \u00b7 score %.2f", finite_scores[[1L]]))
+    }
+    return(sprintf(
+      "%d findings \u00b7 median score %.2f (max %.2f)",
+      nrow(findings),
+      stats::median(finite_scores),
+      max(finite_scores)
+    ))
   }
   sprintf("%d finding%s", nrow(findings), if (nrow(findings) == 1L) "" else "s")
 }
@@ -331,7 +345,13 @@ scans_app_performance_ui <- function(
     ),
     scans_app_scope_sentence_ui(
       cohort$headline,
-      scans_app_scope_labels(facets, scope$pattern, scope$findings_only),
+      scans_app_scope_labels(
+        facets,
+        scope$pattern,
+        scope$findings_only,
+        min_score = scope$min_score,
+        triage_cutoff = scope$triage_cutoff
+      ),
       noun
     ),
     if (n == 0L) {
@@ -372,7 +392,9 @@ scans_app_performance_ui <- function(
             scans,
             scope$pattern,
             noun,
-            cohort$headline$n_assessed
+            cohort$headline$n_assessed,
+            scan_origins = cohort$scan_origins,
+            selected_origin = facets$scanner_origin
           ),
           if (nrow(data$patterns) > 0L) {
             htmltools::tags$p(
@@ -519,13 +541,41 @@ scans_app_pattern_label <- function(scan) {
   cohort_scan_word(scan, "label")
 }
 
+scans_app_origin_bar_ui <- function(origins, selected = NULL) {
+  present <- intersect(
+    c("builtin", "model", "custom"),
+    unique(c(origins, selected))
+  )
+  if (length(present) < 2L && is.null(selected)) {
+    return(NULL)
+  }
+  htmltools::div(
+    class = "scans-app-origin-bar",
+    role = "group",
+    `aria-label` = "Filter by scanner type",
+    lapply(present, function(origin) {
+      active <- identical(selected, origin)
+      htmltools::tags$button(
+        type = "button",
+        class = "scans-app-origin-pill",
+        `data-scans-facet` = "scanner_origin",
+        `data-scans-value` = origin,
+        `aria-pressed` = if (active) "true" else "false",
+        scans_app_origin_labels[[origin]] %||% origin
+      )
+    })
+  )
+}
+
 scans_app_patterns_ui <- function(
   patterns,
   n,
   scans,
   selected = NULL,
   noun = scans_app_noun(),
-  assessed = n
+  assessed = n,
+  scan_origins = NULL,
+  selected_origin = NULL
 ) {
   if (length(scans) == 0L) {
     return(scans_app_empty_ui(
@@ -533,105 +583,138 @@ scans_app_patterns_ui <- function(
       compact = TRUE
     ))
   }
+  row_origins <- if (nrow(patterns) > 0L && length(scan_origins)) {
+    out <- scan_origins[patterns$scan]
+    out[is.na(out)] <- "builtin"
+    unname(out)
+  } else {
+    rep("builtin", nrow(patterns))
+  }
+  origin_bar <- if (
+    any(row_origins %in% c("model", "custom")) || !is.null(selected_origin)
+  ) {
+    scans_app_origin_bar_ui(row_origins, selected_origin)
+  }
   if (nrow(patterns) == 0L) {
     # No findings is good news about what was recorded; say so plainly and
     # name what the scans could not look at.
-    return(htmltools::tags$p(
-      class = "scans-app-no-findings",
-      sprintf(
-        "No findings in %s assessed %s.",
-        scans_app_count(assessed),
-        if (assessed == 1L) noun$one else noun$many
-      ),
-      if (n > assessed) {
+    return(htmltools::tagList(
+      origin_bar,
+      htmltools::tags$p(
+        class = "scans-app-no-findings",
         sprintf(
-          " %s could not be assessed; see Evidence coverage.",
-          scans_app_n(n - assessed, noun)
-        )
-      }
+          "No findings in %s assessed %s.",
+          scans_app_count(assessed),
+          if (assessed == 1L) noun$one else noun$many
+        ),
+        if (n > assessed) {
+          sprintf(
+            " %s could not be assessed; see Evidence coverage.",
+            scans_app_n(n - assessed, noun)
+          )
+        }
+      )
     ))
   }
   users_known <- !all(is.na(patterns$users))
   reviews_known <- !is.null(patterns$reviewed) && !anyNA(patterns$reviewed)
-  htmltools::div(
-    class = paste0(
-      "scans-app-patterns scans-app-patterns-extra-",
-      users_known + reviews_known
-    ),
+  htmltools::tagList(
+    origin_bar,
     htmltools::div(
-      class = "scans-app-pattern-head",
-      `aria-hidden` = "true",
-      htmltools::tags$span("Severity"),
-      htmltools::tags$span("Pattern"),
-      htmltools::tags$span("Affected"),
-      if (users_known) {
-        htmltools::tags$span(class = "scans-app-pattern-users", "Users")
-      },
-      if (reviews_known) {
-        htmltools::tags$span(class = "scans-app-pattern-reviewed", "Reviewed")
-      },
-      htmltools::tags$span(class = "scans-app-pattern-seen", "Last seen"),
-      htmltools::tags$span(class = "scans-app-pattern-trend", "Over time"),
-      htmltools::tags$span()
-    ),
-    lapply(seq_len(nrow(patterns)), function(i) {
-      row <- patterns[i, ]
-      label <- scans_app_pattern_label(row$scan)
-      htmltools::tags$button(
-        type = "button",
-        class = "scans-app-pattern",
-        `data-scans-pattern` = row$scan,
-        `aria-pressed` = if (identical(selected, row$scan)) "true" else "false",
-        `aria-label` = sprintf(
-          "%s, %s: %d of %d assessed %s. %s. Show these %s.",
-          label,
-          row$severity,
-          row$trajectories,
-          row$assessed,
-          noun$many,
-          row$evidence,
-          noun$many
-        ),
-        htmltools::tags$span(
-          scans_app_badge(scans_app_title_case(row$severity), row$severity)
-        ),
-        htmltools::tags$span(
-          class = "scans-app-pattern-name",
-          htmltools::tags$strong(label),
-          htmltools::tags$small(row$evidence)
-        ),
-        htmltools::tags$span(
-          class = "scans-app-cell-meter",
-          sprintf("%d of %d assessed", row$trajectories, row$assessed),
-          scans_app_meter(row$share, row$severity)
-        ),
+      class = paste0(
+        "scans-app-patterns scans-app-patterns-extra-",
+        users_known + reviews_known
+      ),
+      htmltools::div(
+        class = "scans-app-pattern-head",
+        `aria-hidden` = "true",
+        htmltools::tags$span("Severity"),
+        htmltools::tags$span("Pattern"),
+        htmltools::tags$span("Affected"),
         if (users_known) {
-          htmltools::tags$span(
-            class = "scans-app-pattern-users",
-            scans_app_count(row$users)
-          )
+          htmltools::tags$span(class = "scans-app-pattern-users", "Users")
         },
         if (reviews_known) {
-          htmltools::tags$span(
-            class = "scans-app-pattern-reviewed",
-            sprintf("%d of %d", row$reviewed, row$trajectories)
-          )
+          htmltools::tags$span(class = "scans-app-pattern-reviewed", "Reviewed")
         },
-        htmltools::tags$span(
-          class = "scans-app-pattern-seen",
-          if (is.na(row$last_seen)) {
-            htmltools::tags$span(class = "scans-app-unknown", "Unknown")
+        htmltools::tags$span(class = "scans-app-pattern-seen", "Last seen"),
+        htmltools::tags$span(class = "scans-app-pattern-trend", "Over time"),
+        htmltools::tags$span()
+      ),
+      lapply(seq_len(nrow(patterns)), function(i) {
+        row <- patterns[i, ]
+        label <- scans_app_pattern_label(row$scan)
+        origin <- row_origins[[i]]
+        origin_badge <- if (origin %in% c("model", "custom")) {
+          scans_app_badge(
+            scans_app_origin_labels[[origin]] %||% origin,
+            origin
+          )
+        }
+        htmltools::tags$button(
+          type = "button",
+          class = "scans-app-pattern",
+          `data-scans-pattern` = row$scan,
+          `aria-pressed` = if (identical(selected, row$scan)) {
+            "true"
           } else {
-            format(row$last_seen, "%b %d", tz = "UTC")
-          }
-        ),
-        htmltools::tags$span(
-          class = "scans-app-pattern-trend",
-          scans_app_sparkline(row$series[[1L]], row$severity)
-        ),
-        shiny::icon("chevron-right")
-      )
-    })
+            "false"
+          },
+          `aria-label` = sprintf(
+            "%s, %s: %d of %d assessed %s. %s. Show these %s.",
+            label,
+            row$severity,
+            row$trajectories,
+            row$assessed,
+            noun$many,
+            row$evidence,
+            noun$many
+          ),
+          htmltools::tags$span(
+            scans_app_badge(scans_app_title_case(row$severity), row$severity)
+          ),
+          htmltools::tags$span(
+            class = "scans-app-pattern-name",
+            htmltools::tags$span(
+              class = "scans-app-pattern-title",
+              htmltools::tags$strong(label),
+              origin_badge
+            ),
+            htmltools::tags$small(row$evidence)
+          ),
+          htmltools::tags$span(
+            class = "scans-app-cell-meter",
+            sprintf("%d of %d assessed", row$trajectories, row$assessed),
+            scans_app_meter(row$share, row$severity)
+          ),
+          if (users_known) {
+            htmltools::tags$span(
+              class = "scans-app-pattern-users",
+              scans_app_count(row$users)
+            )
+          },
+          if (reviews_known) {
+            htmltools::tags$span(
+              class = "scans-app-pattern-reviewed",
+              sprintf("%d of %d", row$reviewed, row$trajectories)
+            )
+          },
+          htmltools::tags$span(
+            class = "scans-app-pattern-seen",
+            if (is.na(row$last_seen)) {
+              htmltools::tags$span(class = "scans-app-unknown", "Unknown")
+            } else {
+              format(row$last_seen, "%b %d", tz = "UTC")
+            }
+          ),
+          htmltools::tags$span(
+            class = "scans-app-pattern-trend",
+            scans_app_sparkline(row$series[[1L]], row$severity)
+          ),
+          shiny::icon("chevron-right")
+        )
+      })
+    )
   )
 }
 

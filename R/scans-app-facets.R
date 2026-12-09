@@ -9,7 +9,14 @@ scans_app_facet_names <- c(
   "model",
   "kind",
   "provenance",
-  "route"
+  "route",
+  "scanner_origin"
+)
+
+scans_app_origin_labels <- c(
+  builtin = "Built-in",
+  model = "Model",
+  custom = "Custom"
 )
 
 # Clicking the active value again clears it. A failed-tool request names the
@@ -52,7 +59,13 @@ scans_app_facet_values <- function(data, facet) {
     model = cohort_label(data$records$model),
     kind = data$interventions$kind,
     provenance = data$exchanges$provenance_class,
-    route = data$exchanges$route_signature
+    route = data$exchanges$route_signature,
+    scanner_origin = {
+      scans <- unique(data$findings$scan)
+      origins <- data$scan_origins[scans]
+      origins[is.na(origins)] <- "builtin"
+      unname(origins)
+    }
   )
 }
 
@@ -123,6 +136,13 @@ scans_app_facet_filter <- function(data, indices, facets) {
           data$exchanges$route_signature %in% facets$route
         ]
   }
+  if (!is.null(facets$scanner_origin)) {
+    origins <- data$scan_origins[data$findings$scan]
+    origins[is.na(origins)] <- "builtin"
+    keep <- keep &
+      records$trajectory_id %in%
+        data$findings$trajectory_id[origins == facets$scanner_origin]
+  }
   indices[keep]
 }
 
@@ -141,13 +161,39 @@ scans_app_scope_labels <- function(
   facets,
   pattern = NULL,
   findings_only = FALSE,
-  review = list()
+  review = list(),
+  min_score = NULL,
+  triage_cutoff = NULL
 ) {
   c(
     if (!is.null(pattern)) {
       c(pattern = paste("Finding:", gsub("_", " ", pattern)))
     },
+    if (!is.null(facets$scanner_origin)) {
+      c(
+        scanner_origin = paste(
+          "Scanner:",
+          scans_app_origin_labels[[facets$scanner_origin]] %||%
+            facets$scanner_origin
+        )
+      )
+    },
     if (isTRUE(findings_only)) c(findings = "With findings"),
+    if (
+      is.numeric(min_score) &&
+        length(min_score) == 1L &&
+        is.finite(min_score) &&
+        min_score > 0
+    ) {
+      c(min_score = sprintf("Score \u2265 %.2f", min_score))
+    },
+    if (
+      is.numeric(triage_cutoff) &&
+        length(triage_cutoff) == 1L &&
+        is.finite(triage_cutoff)
+    ) {
+      c(triage_cutoff = sprintf("Triage \u2265 %.2f", triage_cutoff))
+    },
     if (!is.null(review$state)) {
       c(review = if (review$state == "needs") "Needs review" else "Reviewed")
     },

@@ -9,6 +9,33 @@ scans_app_filter_server <- function(
       state$pattern_filter(NULL)
     }
     state$facets(list())
+    state$min_score_filter(0)
+  })
+  state$min_score_filter <- shiny::reactiveVal(0)
+  shiny::observeEvent(input$scans_app_min_score, {
+    val <- input$scans_app_min_score
+    if (is.numeric(val) && length(val) == 1L && is.finite(val)) {
+      state$min_score_filter(min(max(val, 0), 1))
+    }
+  })
+  output$scans_app_score_filter <- shiny::renderUI({
+    current <- state$data()
+    if (
+      is.null(current) ||
+        !"max_score" %in% names(current$records) ||
+        !any(is.finite(current$records$max_score))
+    ) {
+      return(NULL)
+    }
+    shiny::sliderInput(
+      "scans_app_min_score",
+      "Minimum finding score",
+      min = 0,
+      max = 1,
+      value = shiny::isolate(state$min_score_filter()),
+      step = 0.05,
+      width = "100%"
+    )
   })
   shiny::observeEvent(input$scans_app_pattern, {
     pattern <- input$scans_app_pattern
@@ -71,6 +98,22 @@ scans_app_filter_server <- function(
     if (all || identical(facet, "review_label")) {
       shiny::updateSelectInput(session, "scans_app_review_label", selected = "")
     }
+    if (all || identical(facet, "min_score")) {
+      state$min_score_filter(0)
+      if (!is.null(input$scans_app_min_score)) {
+        shiny::updateSliderInput(session, "scans_app_min_score", value = 0)
+      }
+    }
+    if (
+      (all || identical(facet, "triage_cutoff")) &&
+        isTRUE(input$scans_app_triage_filter_browser)
+    ) {
+      bslib::update_switch(
+        "scans_app_triage_filter_browser",
+        value = FALSE,
+        session = session
+      )
+    }
     if (
       isTRUE(input$scans_app_findings_only) &&
         (all || identical(facet, "findings"))
@@ -107,12 +150,24 @@ scans_app_filter_server <- function(
     }
     review
   })
+  state$triage_cutoff_active <- shiny::reactive({
+    if (
+      !is.null(state$triage_threshold) &&
+        isTRUE(input$scans_app_triage_filter_browser)
+    ) {
+      state$triage_threshold()
+    } else {
+      NULL
+    }
+  })
   state$scope_labels <- shiny::reactive({
     scans_app_scope_labels(
       state$facets(),
       state$pattern_filter(),
       input$scans_app_findings_only,
-      state$review_filter()
+      state$review_filter(),
+      min_score = state$min_score_filter(),
+      triage_cutoff = state$triage_cutoff_active()
     )
   })
   output$scans_app_pattern_filter <- shiny::renderUI({
@@ -301,10 +356,44 @@ scans_app_filter_server <- function(
       state$filtered(),
       state$facets()
     )
+    min_score <- state$min_score_filter()
+    if (
+      is.numeric(min_score) &&
+        length(min_score) == 1L &&
+        is.finite(min_score) &&
+        min_score > 0 &&
+        "max_score" %in% names(current$records)
+    ) {
+      max_scores <- current$records$max_score[indices]
+      indices <- indices[is.finite(max_scores) & max_scores >= min_score]
+    }
+    if (!is.null(state$triage_browser_ids)) {
+      triage_ids <- state$triage_browser_ids()
+      if (!is.null(triage_ids)) {
+        indices <- indices[
+          current$records$trajectory_id[indices] %in% triage_ids
+        ]
+      }
+    }
     sort <- scans_app_input_or(input$scans_app_sort, state$default_sort)
     if (identical(sort, "review")) {
       queue <- state$queue()
       return(queue$index[queue$index %in% indices])
+    }
+    if (identical(sort, "triage") && !is.null(state$triage_scores)) {
+      t_scores <- state$triage_scores()
+      if (is.data.frame(t_scores) && length(indices) > 1L) {
+        sub <- t_scores[indices, , drop = FALSE]
+        ord <- order(
+          !is.finite(sub$score),
+          -ifelse(is.finite(sub$score), sub$score, -Inf),
+          ifelse(is.na(sub$rank), Inf, sub$rank),
+          indices,
+          method = "radix"
+        )
+        return(indices[ord])
+      }
+      return(indices)
     }
     scans_app_order_records(current$records, indices, sort)
   })

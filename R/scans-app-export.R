@@ -26,7 +26,8 @@ scans_app_scope_keys <- c(
   "model",
   "kind",
   "provenance",
-  "route"
+  "route",
+  "scanner_origin"
 )
 
 scans_app_scope_hash <- function(

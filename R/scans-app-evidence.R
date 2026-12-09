@@ -1,4 +1,4 @@
-scans_app_evidence_ui <- function(data, index, chat = FALSE) {
+scans_app_evidence_ui <- function(data, index, chat = FALSE, triage = NULL) {
   if (is.null(index)) {
     return(scans_app_empty_ui("Select a trajectory to inspect its evidence."))
   }
@@ -8,6 +8,9 @@ scans_app_evidence_ui <- function(data, index, chat = FALSE) {
   loss_rows <- which(data$loss_trajectory_ids %in% id)
   tool_errors <- data$records$n_tool_errors[[index]]
   htmltools::tagList(
+    if (!is.null(triage)) {
+      scans_app_triage_trajectory_ui(triage, id, data$events)
+    },
     htmltools::div(
       class = "scans-app-findings-summary",
       htmltools::tags$h2("Recorded findings"),
@@ -87,7 +90,7 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
         length(val$score) == 1L &&
         is.finite(val$score)
     ) {
-      scans_app_badge(sprintf("Score %.2f", val$score), "quiet")
+      scans_app_badge(sprintf("Score %.2f", val$score), "score")
     }
     span_excerpt <- scans_app_finding_span_ui(finding, val, data$events)
     evidence <- finding$event_ids[[1L]]
@@ -96,7 +99,12 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
     ) {
       evidence <- finding$event_id[[1L]]
     }
-    links <- scans_app_event_links(evidence, data$events)
+    finding_id <- finding$finding_id[[1L]]
+    links <- scans_app_event_links(
+      evidence,
+      data$events,
+      finding_id = if (scans_app_has_string(finding_id)) finding_id
+    )
     severity_badge <- scans_app_badge(
       scans_app_title_case(finding$severity[[1L]]),
       finding$severity[[1L]]
@@ -112,6 +120,9 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
     }
     htmltools::tags$article(
       id = paste0("scans-app-finding-", row),
+      `data-scans-finding-card` = if (scans_app_has_string(finding_id)) {
+        finding_id
+      },
       class = paste0(
         "scans-app-finding scans-app-finding-",
         scans_app_css_token(finding$severity[[1L]])
@@ -176,13 +187,20 @@ scans_app_finding_span_ui <- function(finding, value, events) {
   ) {
     return(NULL)
   }
+  finding_id <- finding$finding_id[[1L]]
   htmltools::tags$blockquote(
     class = "scans-app-evidence-span",
+    tabindex = "0",
+    role = "button",
+    `data-scans-event` = ev_id,
+    `data-scans-event-href` = paste0("#", scans_app_event_dom_id(ev_id)),
+    `data-scans-finding` = if (scans_app_has_string(finding_id)) finding_id,
+    title = "Jump to highlighted span in transcript",
     substr(txt, as.integer(span[[1L]]), as.integer(span[[2L]]))
   )
 }
 
-scans_app_event_links <- function(ids, events) {
+scans_app_event_links <- function(ids, events, finding_id = NULL) {
   ids <- ids[!is.na(ids) & nzchar(ids)]
   rows <- match(ids, events$event_id)
   keep <- !is.na(rows)
@@ -194,6 +212,7 @@ scans_app_event_links <- function(ids, events) {
       htmltools::tags$a(
         href = paste0("#", scans_app_event_dom_id(id)),
         `data-scans-event` = id,
+        `data-scans-finding` = if (scans_app_has_string(finding_id)) finding_id,
         title = id,
         paste0(
           scans_app_first_string(events$name[[row]], events$event_type[[row]]),

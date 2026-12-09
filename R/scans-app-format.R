@@ -328,13 +328,19 @@ scans_app_dependency <- function(package_version = utils::packageVersion) {
 # only allowed elements and attributes. Commonmark 2.0 removed its sanitize
 # argument, so sanitization is handled here. Without commonmark or xml2,
 # display the original text.
-scans_app_markdown <- function(text) {
+scans_app_markdown <- function(text, spans = NULL) {
   if (!scans_app_has_string(text)) {
     return(NULL)
   }
   usable <- requireNamespace("commonmark", quietly = TRUE) &&
     requireNamespace("xml2", quietly = TRUE)
   if (!usable) {
+    if (length(spans)) {
+      return(htmltools::div(
+        class = "scans-app-prose scans-app-prose-plain",
+        scans_app_plain_spans_ui(text, spans)
+      ))
+    }
     return(htmltools::div(
       class = "scans-app-prose scans-app-prose-plain",
       text
@@ -345,9 +351,362 @@ scans_app_markdown <- function(text) {
     smart = TRUE,
     extensions = c("table", "strikethrough", "autolink")
   )
+  sanitized <- scans_app_sanitize_html(html)
+  if (length(spans)) {
+    sanitized <- scans_app_inject_html_spans(sanitized, text, spans)
+  }
   htmltools::div(
     class = "scans-app-prose",
-    htmltools::HTML(scans_app_sanitize_html(html))
+    htmltools::HTML(sanitized)
+  )
+}
+
+scans_app_resolve_non_overlapping_spans <- function(spans, max_len = NULL) {
+  if (!length(spans)) {
+    return(list())
+  }
+  valid <- Filter(
+    function(sp) {
+      is.list(sp) &&
+        is.numeric(sp$start) &&
+        is.numeric(sp$end) &&
+        length(sp$start) == 1L &&
+        length(sp$end) == 1L &&
+        is.finite(sp$start) &&
+        is.finite(sp$end) &&
+        sp$start == floor(sp$start) &&
+        sp$end == floor(sp$end) &&
+        sp$start >= 1L &&
+        sp$start <= sp$end &&
+        (is.null(max_len) || sp$end <= max_len)
+    },
+    spans
+  )
+  if (!length(valid)) {
+    return(list())
+  }
+  starts <- vapply(valid, function(sp) as.integer(sp$start), integer(1))
+  widths <- vapply(
+    valid,
+    function(sp) as.integer(sp$end - sp$start),
+    integer(1)
+  )
+  ord <- order(starts, -widths, method = "radix")
+  kept <- list()
+  cursor <- 0L
+  for (idx in ord) {
+    sp <- valid[[idx]]
+    if (sp$start > cursor) {
+      sp$start <- as.integer(sp$start)
+      sp$end <- as.integer(sp$end)
+      kept[[length(kept) + 1L]] <- sp
+      cursor <- sp$end
+    }
+  }
+  kept
+}
+
+scans_app_span_mark_tag <- function(text, sp) {
+  severity <- scans_app_css_token(sp$severity %||% "warning")
+  finding_id <- if (scans_app_has_string(sp$finding_id)) sp$finding_id
+  tooltip <- if (scans_app_has_string(sp$tooltip)) sp$tooltip
+  htmltools::tags$mark(
+    class = paste(
+      "scans-app-span-highlight",
+      paste0("scans-app-span-highlight-", severity)
+    ),
+    tabindex = "0",
+    role = "button",
+    `data-scans-finding` = finding_id,
+    title = tooltip,
+    text
+  )
+}
+
+scans_app_plain_spans_ui <- function(text, spans) {
+  resolved <- scans_app_resolve_non_overlapping_spans(spans, nchar(text))
+  if (!length(resolved)) {
+    return(text)
+  }
+  parts <- list()
+  pos <- 1L
+  for (sp in resolved) {
+    if (sp$start > pos) {
+      parts[[length(parts) + 1L]] <- substr(text, pos, sp$start - 1L)
+    }
+    parts[[length(parts) + 1L]] <- scans_app_span_mark_tag(
+      substr(text, sp$start, sp$end),
+      sp
+    )
+    pos <- sp$end + 1L
+  }
+  if (pos <= nchar(text)) {
+    parts[[length(parts) + 1L]] <- substr(text, pos, nchar(text))
+  }
+  htmltools::tagList(parts)
+}
+
+scans_app_pick_literal_match <- function(haystack, needle, approx_start) {
+  if (!scans_app_has_string(needle)) {
+    return(NULL)
+  }
+  hits <- gregexpr(needle, haystack, fixed = TRUE)[[1L]]
+  if (length(hits) == 1L && hits[[1L]] == -1L) {
+    return(NULL)
+  }
+  lens <- attr(hits, "match.length")
+  pick <- which.min(abs(as.integer(hits) - approx_start))
+  start <- as.integer(hits[[pick]])
+  c(start, start + as.integer(lens[[pick]]) - 1L)
+}
+
+# Map an excerpt into normalized whitespace coordinates back to original
+# indices so line wraps or markdown softbreaks still match cleanly.
+scans_app_ws_norm_match <- function(haystack, needle, approx_start) {
+  if (!nzchar(haystack) || !nzchar(needle)) {
+    return(NULL)
+  }
+  norm_needle <- trimws(gsub("\\s+", " ", needle))
+  if (!nzchar(norm_needle)) {
+    return(NULL)
+  }
+  chars <- strsplit(haystack, "", fixed = TRUE)[[1L]]
+  out <- character(length(chars))
+  orig_idx <- integer(length(chars))
+  k <- 0L
+  in_ws <- FALSE
+  for (i in seq_along(chars)) {
+    ch <- chars[[i]]
+    if (grepl("^\\s$", ch)) {
+      if (k > 0L && !in_ws) {
+        k <- k + 1L
+        out[[k]] <- " "
+        orig_idx[[k]] <- i
+        in_ws <- TRUE
+      }
+    } else {
+      k <- k + 1L
+      out[[k]] <- ch
+      orig_idx[[k]] <- i
+      in_ws <- FALSE
+    }
+  }
+  if (k == 0L) {
+    return(NULL)
+  }
+  if (in_ws) {
+    k <- k - 1L
+  }
+  if (k == 0L) {
+    return(NULL)
+  }
+  norm_hay <- paste(out[seq_len(k)], collapse = "")
+  orig_idx <- orig_idx[seq_len(k)]
+  hits <- gregexpr(norm_needle, norm_hay, fixed = TRUE)[[1L]]
+  if (length(hits) == 1L && hits[[1L]] == -1L) {
+    return(NULL)
+  }
+  lens <- attr(hits, "match.length")
+  starts <- orig_idx[as.integer(hits)]
+  pick <- which.min(abs(starts - approx_start))
+  n_start <- as.integer(hits[[pick]])
+  n_end <- n_start + as.integer(lens[[pick]]) - 1L
+  c(orig_idx[[n_start]], orig_idx[[n_end]])
+}
+
+scans_app_locate_rendered_span <- function(
+  rendered_text,
+  raw_excerpt,
+  approx_frac
+) {
+  if (!nzchar(rendered_text) || !scans_app_has_string(raw_excerpt)) {
+    return(NULL)
+  }
+  approx_start <- as.integer(round(approx_frac * nchar(rendered_text))) + 1L
+  hit <- scans_app_pick_literal_match(rendered_text, raw_excerpt, approx_start)
+  if (!is.null(hit)) {
+    return(hit)
+  }
+  rendered_excerpt <- tryCatch(
+    {
+      md <- commonmark::markdown_html(
+        raw_excerpt,
+        smart = TRUE,
+        extensions = c("table", "strikethrough", "autolink")
+      )
+      frag <- xml2::read_html(paste0(
+        "<div>",
+        scans_app_sanitize_html(md),
+        "</div>"
+      ))
+      sub("\n$", "", xml2::xml_text(xml2::xml_find_first(frag, "//div")))
+    },
+    error = function(cnd) raw_excerpt
+  )
+  candidates <- unique(c(rendered_excerpt, trimws(rendered_excerpt)))
+  for (cand in candidates) {
+    hit <- scans_app_pick_literal_match(rendered_text, cand, approx_start)
+    if (!is.null(hit)) {
+      return(hit)
+    }
+  }
+  for (cand in unique(c(rendered_excerpt, raw_excerpt))) {
+    hit <- scans_app_ws_norm_match(rendered_text, cand, approx_start)
+    if (!is.null(hit)) {
+      return(hit)
+    }
+  }
+  NULL
+}
+
+scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {
+  root_name <- "scans-span-root"
+  doc <- xml2::read_html(paste0(
+    "<",
+    root_name,
+    ">",
+    sanitized_html,
+    "</",
+    root_name,
+    ">"
+  ))
+  root <- xml2::xml_find_first(doc, paste0("//", root_name))
+  text_nodes <- xml2::xml_find_all(root, ".//text()")
+  if (length(text_nodes) == 0L) {
+    return(sanitized_html)
+  }
+  node_texts <- vapply(text_nodes, xml2::xml_text, character(1))
+  node_lens <- nchar(node_texts)
+  rendered_text <- paste(node_texts, collapse = "")
+  raw_len <- max(nchar(raw_text), 1L)
+
+  mapped <- list()
+  for (sp in spans) {
+    if (
+      !is.list(sp) ||
+        !is.numeric(sp$start) ||
+        !is.numeric(sp$end) ||
+        length(sp$start) != 1L ||
+        length(sp$end) != 1L ||
+        !is.finite(sp$start) ||
+        !is.finite(sp$end) ||
+        sp$start < 1L ||
+        sp$start > sp$end ||
+        sp$end > nchar(raw_text)
+    ) {
+      next
+    }
+    raw_excerpt <- substr(raw_text, as.integer(sp$start), as.integer(sp$end))
+    pos <- scans_app_locate_rendered_span(
+      rendered_text,
+      raw_excerpt,
+      approx_frac = (sp$start - 1L) / raw_len
+    )
+    if (!is.null(pos)) {
+      sp_rendered <- sp
+      sp_rendered$start <- pos[[1L]]
+      sp_rendered$end <- pos[[2L]]
+      mapped[[length(mapped) + 1L]] <- sp_rendered
+    }
+  }
+  resolved <- scans_app_resolve_non_overlapping_spans(
+    mapped,
+    nchar(rendered_text)
+  )
+  if (!length(resolved)) {
+    return(sanitized_html)
+  }
+
+  node_ends <- cumsum(node_lens)
+  node_starts <- c(1L, utils::head(node_ends, -1L) + 1L)
+  for (idx in seq_along(text_nodes)) {
+    len <- node_lens[[idx]]
+    if (len == 0L) {
+      next
+    }
+    n_start <- node_starts[[idx]]
+    n_end <- node_ends[[idx]]
+    overlapping <- Filter(
+      function(sp) sp$start <= n_end && sp$end >= n_start,
+      resolved
+    )
+    if (!length(overlapping)) {
+      next
+    }
+    txt <- node_texts[[idx]]
+    cursor <- 1L
+    pieces <- character()
+    for (sp in overlapping) {
+      local_start <- max(1L, sp$start - n_start + 1L)
+      local_end <- min(len, sp$end - n_start + 1L)
+      if (local_start > cursor) {
+        pieces <- c(
+          pieces,
+          as.character(htmltools::htmlEscape(substr(
+            txt,
+            cursor,
+            local_start - 1L
+          )))
+        )
+      }
+      hit_txt <- substr(txt, local_start, local_end)
+      severity <- scans_app_css_token(sp$severity %||% "warning")
+      attrs <- paste0(
+        ' class="scans-app-span-highlight scans-app-span-highlight-',
+        as.character(htmltools::htmlEscape(severity, attribute = TRUE)),
+        '" tabindex="0" role="button"',
+        if (scans_app_has_string(sp$finding_id)) {
+          paste0(
+            ' data-scans-finding="',
+            as.character(htmltools::htmlEscape(
+              sp$finding_id,
+              attribute = TRUE
+            )),
+            '"'
+          )
+        },
+        if (scans_app_has_string(sp$tooltip)) {
+          paste0(
+            ' title="',
+            as.character(htmltools::htmlEscape(sp$tooltip, attribute = TRUE)),
+            '"'
+          )
+        }
+      )
+      pieces <- c(
+        pieces,
+        paste0(
+          "<mark",
+          attrs,
+          ">",
+          as.character(htmltools::htmlEscape(hit_txt)),
+          "</mark>"
+        )
+      )
+      cursor <- local_end + 1L
+    }
+    if (cursor <= len) {
+      pieces <- c(
+        pieces,
+        as.character(htmltools::htmlEscape(substr(txt, cursor, len)))
+      )
+    }
+    frag <- xml2::read_html(paste0(
+      "<html><body><scans-span-frag>",
+      paste(pieces, collapse = ""),
+      "</scans-span-frag></body></html>"
+    ))
+    frag_root <- xml2::xml_find_first(frag, "//scans-span-frag")
+    node <- text_nodes[[idx]]
+    for (child in xml2::xml_contents(frag_root)) {
+      xml2::xml_add_sibling(node, child, .where = "before")
+    }
+    xml2::xml_remove(node)
+  }
+
+  paste(
+    vapply(xml2::xml_contents(root), as.character, character(1)),
+    collapse = ""
   )
 }
 
