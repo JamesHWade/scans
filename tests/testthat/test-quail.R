@@ -534,7 +534,7 @@ test_that("inst/examples/quail-domain-scanners.R runs and validates against revi
     model = "qwen3-4b-fp8",
     transport = function(tables, sql, model, budget) {
       ex <- tables$exchanges
-      expect_true(is.data.frame(ex))
+      expect_s3_class(ex, "data.frame")
       hits <- ex[
         ex$has_tool_error | ex$provenance_class %in% "untrusted",
         ,
