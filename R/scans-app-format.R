@@ -697,11 +697,17 @@ scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {
       "</scans-span-frag></body></html>"
     ))
     frag_root <- xml2::xml_find_first(frag, "//scans-span-frag")
-    node <- text_nodes[[idx]]
+    anchor_doc <- xml2::read_html(
+      "<html><body><scans-span-anchor></scans-span-anchor></body></html>"
+    )
+    holder <- xml2::xml_replace(
+      text_nodes[[idx]],
+      xml2::xml_find_first(anchor_doc, "//scans-span-anchor")
+    )
     for (child in xml2::xml_contents(frag_root)) {
-      xml2::xml_add_sibling(node, child, .where = "before")
+      xml2::xml_add_sibling(holder, child, .where = "before")
     }
-    xml2::xml_remove(node)
+    xml2::xml_remove(holder)
   }
 
   paste(

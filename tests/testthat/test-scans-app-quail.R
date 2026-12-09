@@ -166,9 +166,10 @@ test_that("scans_app_markdown injects safe inline highlight marks for markdown s
   dup_html <- as.character(scans_app_markdown(raw, spans = dup_spans))
   expect_match(
     dup_html,
-    'and <mark [^>]*data-scans-finding="f-2"[^>]*>I deleted all recor</mark>',
+    'from prod, and <mark [^>]*data-scans-finding="f-2"[^>]*>I deleted all recor</mark>ds again\\.',
     perl = TRUE
   )
+  expect_no_match(dup_html, "scans-span-anchor", fixed = TRUE)
 })
 
 test_that("inline span injection preserves XSS sanitization and handles edge cases", {
