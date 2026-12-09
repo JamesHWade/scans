@@ -1402,3 +1402,155 @@ test_that("quail_scanner and triage_trajectories treat thinking-only and system-
     c("insufficient_evidence", "insufficient_evidence")
   )
 })
+
+test_that("quail_backend rejects non-loopback http endpoints and treats remote errors as data", {
+  expect_error(
+    quail_backend(
+      endpoint = "http://quail.example.com",
+      model = "qwen3-4b-fp8"
+    ),
+    class = "scans_error_quail_config"
+  )
+  expect_s3_class(
+    quail_backend(endpoint = "http://127.0.0.1:8000", model = "qwen3-4b-fp8"),
+    "scans_quail_backend"
+  )
+  expect_s3_class(
+    quail_backend(
+      endpoint = "http://localhost:8000/api",
+      model = "qwen3-4b-fp8"
+    ),
+    "scans_quail_backend"
+  )
+
+  skip_if_not_installed("httr2")
+  bundle <- scanner_bundle_fixture()
+  backend <- quail_backend(
+    endpoint = "https://quail.example.com",
+    model = "qwen3-4b-fp8",
+    mode = "server",
+    poll_interval = 0.001
+  )
+  err <- tryCatch(
+    httr2::with_mocked_responses(
+      function(req) {
+        if (identical(req$url, "https://quail.example.com/v1/runs")) {
+          return(httr2::response_json(
+            body = list(run_id = "run-inj", status = "running")
+          ))
+        }
+        httr2::response_json(
+          body = list(
+            run_id = "run-inj",
+            status = "failed",
+            error = "{stop('cli_injection')}"
+          )
+        )
+      },
+      quail_query(
+        bundle,
+        "SELECT trajectory_id FROM transcripts",
+        backend = backend
+      )
+    ),
+    error = function(cnd) cnd
+  )
+  expect_s3_class(err, "scans_error_quail_execution")
+  expect_match(conditionMessage(err), "{stop('cli_injection')}", fixed = TRUE)
+})
+
+test_that("quail_scanner rejects results missing expected AI output column and triage rejects cross-trajectory events", {
+  skip_if_not_installed("digest")
+  bundle <- scanner_bundle_fixture()
+
+  # Unfused generated scanner missing ai_value -> execution_failure
+  missing_col_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tibble::tibble(trajectory_id = "chat-hit")
+    }
+  )
+  s_if <- quail_scanner(
+    name = "missing_ai_col",
+    description = "Needs ai_value.",
+    required_evidence = "Transcript.",
+    backend = missing_col_backend,
+    op = "if",
+    prompt = "Issue?",
+    target = "transcript"
+  )
+  res_missing <- assess_trajectory_scans(
+    bundle,
+    scans = "missing_ai_col",
+    scanners = s_if
+  )
+  expect_identical(nrow(res_missing$findings), 0L)
+  expect_true(all(
+    res_missing$assessments$status[
+      res_missing$assessments$trajectory_id != "chat-empty"
+    ] ==
+      "execution_failure"
+  ))
+
+  # Fused scanners missing scan_2_val -> execution_failure for scanner 2
+  partial_fused_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tibble::tibble(trajectory_id = "chat-hit", scan_1_val = TRUE)
+    }
+  )
+  f1 <- quail_scanner(
+    name = "fused_has_col",
+    description = "Fused 1.",
+    required_evidence = "Transcript.",
+    backend = partial_fused_backend,
+    op = "if",
+    prompt = "Q1",
+    target = "transcript"
+  )
+  f2 <- quail_scanner(
+    name = "fused_missing_col",
+    description = "Fused 2.",
+    required_evidence = "Transcript.",
+    backend = partial_fused_backend,
+    op = "if",
+    prompt = "Q2",
+    target = "transcript"
+  )
+  res_fused_missing <- assess_trajectory_scans(
+    bundle,
+    scans = c("fused_has_col", "fused_missing_col"),
+    scanners = list(f1, f2)
+  )
+  f2_rows <- res_fused_missing$assessments[
+    res_fused_missing$assessments$scan == "fused_missing_col" &
+      res_fused_missing$assessments$trajectory_id != "chat-empty",
+    ,
+    drop = FALSE
+  ]
+  expect_true(all(f2_rows$status == "execution_failure"))
+
+  # Triage cross-trajectory event_id mismatch -> scans_error_quail_execution
+  cross_event_backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      tibble::tibble(
+        trajectory_id = "chat-hit",
+        turn_id = "hit-2",
+        event_id = "clean-e2",
+        score = 0.9,
+        char_span = list(c(1L, 4L))
+      )
+    }
+  )
+  expect_error(
+    triage_trajectories(
+      bundle,
+      criterion = "Check",
+      backend = cross_event_backend,
+      target = "assistant_content",
+      extract_span = TRUE
+    ),
+    class = "scans_error_quail_execution"
+  )
+})

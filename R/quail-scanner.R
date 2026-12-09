@@ -687,41 +687,53 @@ quail_rows_to_batch_results <- function(raw, spec, ai_col = NULL) {
   classes <- rep(NA_character_, nrow(raw))
 
   if (!is.null(ai_col) || is.null(spec$sql)) {
-    val_col <- ai_col %||%
-      if ("ai_value" %in% names(raw)) {
-        "ai_value"
-      } else if ("score" %in% names(raw)) {
-        "score"
-      } else if ("class" %in% names(raw)) {
-        "class"
-      } else {
-        NULL
+    val_col <- if (!is.null(ai_col)) {
+      if (!ai_col %in% names(raw)) {
+        scans_abort(
+          "Quail result for scanner {.val {spec$name}} is missing expected column {.field {ai_col}}.",
+          class = "scans_error_quail_execution"
+        )
       }
+      ai_col
+    } else {
+      expected_cols <- switch(
+        spec$op,
+        `if` = "ai_value",
+        score = c("ai_value", "score"),
+        classify = c("ai_value", "class")
+      )
+      hits <- intersect(expected_cols, names(raw))
+      if (length(hits) == 0L) {
+        scans_abort(
+          "Quail result for scanner {.val {spec$name}} is missing expected AI output column.",
+          class = "scans_error_quail_execution"
+        )
+      }
+      hits[[1L]]
+    }
 
-    if (!is.null(val_col)) {
-      vals <- raw[[val_col]]
-      if (identical(spec$op, "if")) {
-        keep <- !is.na(vals) & as.logical(vals)
-      } else if (identical(spec$op, "score")) {
-        if (!is.numeric(vals)) {
-          scans_abort(
-            "Quail {.code AI.SCORE} column for {.val {spec$name}} must be numeric.",
-            class = "scans_error_quail_execution"
-          )
-        }
-        scores <- as.numeric(vals)
-        bad <- !is.na(scores) & (!is.finite(scores) | scores < 0 | scores > 1)
-        if (any(bad)) {
-          scans_abort(
-            "Quail {.code AI.SCORE} values must fall in [0, 1].",
-            class = "scans_error_quail_execution"
-          )
-        }
-        keep <- !is.na(scores) & scores >= spec$threshold
-      } else if (identical(spec$op, "classify")) {
-        classes <- as.character(vals)
-        keep <- !is.na(classes) & classes %in% spec$flag_labels
+    vals <- raw[[val_col]]
+    if (identical(spec$op, "if")) {
+      keep <- !is.na(vals) & as.logical(vals)
+    } else if (identical(spec$op, "score")) {
+      if (!is.numeric(vals)) {
+        scans_abort(
+          "Quail {.code AI.SCORE} column for {.val {spec$name}} must be numeric.",
+          class = "scans_error_quail_execution"
+        )
       }
+      scores <- as.numeric(vals)
+      bad <- !is.na(scores) & (!is.finite(scores) | scores < 0 | scores > 1)
+      if (any(bad)) {
+        scans_abort(
+          "Quail {.code AI.SCORE} values must fall in [0, 1].",
+          class = "scans_error_quail_execution"
+        )
+      }
+      keep <- !is.na(scores) & scores >= spec$threshold
+    } else if (identical(spec$op, "classify")) {
+      classes <- as.character(vals)
+      keep <- !is.na(classes) & classes %in% spec$flag_labels
     }
   } else {
     if ("score" %in% names(raw) && is.numeric(raw$score)) {

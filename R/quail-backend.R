@@ -156,6 +156,9 @@ quail_backend <- function(
     )
   }
   endpoint <- sub("/+$", "", trimws(endpoint))
+  if (nzchar(endpoint)) {
+    quail_check_endpoint(endpoint, call = call)
+  }
   if (!rlang::is_string(model) || is.na(model) || !nzchar(trimws(model))) {
     scans_abort(
       "{.arg model} must be one non-empty string.",
@@ -230,6 +233,26 @@ quail_check_backend <- function(
   invisible(x)
 }
 
+quail_check_endpoint <- function(endpoint, call = rlang::caller_env()) {
+  is_https <- grepl("^https://[^/[:space:]]+", endpoint, ignore.case = TRUE)
+  is_loopback_http <- grepl(
+    "^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?(/|$)",
+    endpoint,
+    ignore.case = TRUE
+  )
+  if (!is_https && !is_loopback_http) {
+    scans_abort(
+      c(
+        "Quail {.arg endpoint} must use {.code https://} (or {.code http://} for loopback hosts only).",
+        i = "Pass an {.code https://} {.arg endpoint} to {.fn quail_backend} or set {.envvar QUAIL_ENDPOINT}."
+      ),
+      class = "scans_error_quail_config",
+      call = call
+    )
+  }
+  invisible(endpoint)
+}
+
 quail_execute <- function(
   backend,
   tables,
@@ -252,16 +275,7 @@ quail_execute <- function(
     c("httr2", "jsonlite"),
     reason = "to execute Quail queries over HTTP."
   )
-  if (!grepl("^https?://.+", backend$endpoint)) {
-    scans_abort(
-      c(
-        "Quail {.arg endpoint} must be an {.code http://} or {.code https://} URL.",
-        i = "Pass {.arg endpoint} to {.fn quail_backend} or set {.envvar QUAIL_ENDPOINT}."
-      ),
-      class = "scans_error_quail_config",
-      call = call
-    )
-  }
+  quail_check_endpoint(backend$endpoint, call = call)
 
   timeout <- min(backend$timeout, budget$timeout)
   payload <- list(
@@ -330,11 +344,14 @@ quail_execute <- function(
       return(quail_normalize_result(state, call = call))
     }
     if (status %in% c("failed", "cancelled")) {
-      err_msg <- state$error %||% "Remote Quail run failed."
+      err_msg <- paste(
+        as.character(state$error %||% "Remote Quail run failed."),
+        collapse = " "
+      )
       scans_abort(
         c(
           "Quail run {.val {run_id}} ended with status {.val {status}}.",
-          x = as.character(err_msg)
+          x = "{err_msg}"
         ),
         class = "scans_error_quail_execution",
         call = call

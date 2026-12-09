@@ -382,6 +382,48 @@ triage_trajectories <- function(
     } else {
       rep(NA_character_, n)
     }
+    has_turn <- !is.na(turn_col) & nzchar(turn_col)
+    if (any(has_turn)) {
+      t_match <- match(turn_col[has_turn], turns$turn_id)
+      if (
+        anyNA(t_match) || any(turns$trajectory_id[t_match] != tids[has_turn])
+      ) {
+        scans_abort(
+          "Quail triage returned a {.field turn_id} outside the matching {.field trajectory_id}.",
+          class = "scans_error_quail_execution",
+          call = call
+        )
+      }
+    }
+    has_event <- !is.na(event_col) & nzchar(event_col)
+    if (any(has_event)) {
+      e_match <- match(event_col[has_event], events$event_id)
+      if (
+        anyNA(e_match) || any(events$trajectory_id[e_match] != tids[has_event])
+      ) {
+        scans_abort(
+          "Quail triage returned an {.field event_id} outside the matching {.field trajectory_id}.",
+          class = "scans_error_quail_execution",
+          call = call
+        )
+      }
+      has_both <- has_turn & has_event
+      if (any(has_both)) {
+        e_both <- match(event_col[has_both], events$event_id)
+        if (
+          any(
+            is.na(events$turn_id[e_both]) |
+              events$turn_id[e_both] != turn_col[has_both]
+          )
+        ) {
+          scans_abort(
+            "Quail triage returned an {.field event_id} that does not belong to its {.field turn_id}.",
+            class = "scans_error_quail_execution",
+            call = call
+          )
+        }
+      }
+    }
     traj_pos <- match(tids, ids)
     ev_pos <- match(event_col, events$event_id)
     ev_pos[is.na(ev_pos)] <- 0L
