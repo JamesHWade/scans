@@ -138,16 +138,17 @@ are both omitted. The default is 7.</p></dd>
 
 
 <dt id="arg-scanners">scanners<a class="anchor" aria-label="anchor" href="#arg-scanners"></a></dt>
-<dd><p>Optional custom scanners: one <code><a href="scanner.html">scanner()</a></code> or a list of
-them. They appear with the built-in scans in Options, run with them on
-the loaded bundle, and their findings and assessment status are shown the
-same way. A saved investigation shows its saved custom results without
-them; applying current scanners reruns only the scanners supplied here.
-Scanners that could never run are refused rather than ignored: with a
-single saved investigation opened with <code>investigations = FALSE</code>, and
-with a comparison, whose sides are the saved analyses it compares (rerun
-each side with <code><a href="investigation_snapshot.html">investigation_snapshot()</a></code> and compare again). Custom
-scanners are deterministic functions, so browsing never calls a model.</p></dd>
+<dd><p>Optional custom or model-backed scanners: one <code><a href="scanner.html">scanner()</a></code>,
+<code><a href="scanner.html">batch_scanner()</a></code>, or <code><a href="quail_scanner.html">quail_scanner()</a></code>, or a list of them. They appear with
+the built-in scans in Options, run with them on the loaded bundle, and their
+findings, scores, verbatim <code>char_span</code> excerpts, and assessment status are
+shown in the evidence and transcript views. A saved investigation shows its
+saved results offline without resupplying them; applying current scanners
+reruns only the scanners supplied here. Scanners that could never run are
+refused rather than ignored: with a single saved investigation opened with
+<code>investigations = FALSE</code>, and with a comparison, whose sides are the saved
+analyses it compares (rerun each side with <code><a href="investigation_snapshot.html">investigation_snapshot()</a></code> and
+compare again).</p></dd>
 
 </dl></div>
     <div class="section level2">

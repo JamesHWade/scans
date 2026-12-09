@@ -94,19 +94,22 @@ scans_app_connect(
 
 - scanners:
 
-  Optional custom scanners: one
-  [`scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  Optional custom or model-backed scanners: one
+  [`scanner()`](https://jameshwade.github.io/scans/reference/scanner.md),
+  [`batch_scanner()`](https://jameshwade.github.io/scans/reference/scanner.md),
+  or
+  [`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md),
   or a list of them. They appear with the built-in scans in Options, run
-  with them on the loaded bundle, and their findings and assessment
-  status are shown the same way. A saved investigation shows its saved
-  custom results without them; applying current scanners reruns only the
-  scanners supplied here. Scanners that could never run are refused
-  rather than ignored: with a single saved investigation opened with
-  `investigations = FALSE`, and with a comparison, whose sides are the
-  saved analyses it compares (rerun each side with
+  with them on the loaded bundle, and their findings, scores, verbatim
+  `char_span` excerpts, and assessment status are shown in the evidence
+  and transcript views. A saved investigation shows its saved results
+  offline without resupplying them; applying current scanners reruns
+  only the scanners supplied here. Scanners that could never run are
+  refused rather than ignored: with a single saved investigation opened
+  with `investigations = FALSE`, and with a comparison, whose sides are
+  the saved analyses it compares (rerun each side with
   [`investigation_snapshot()`](https://jameshwade.github.io/scans/reference/investigation_snapshot.md)
-  and compare again). Custom scanners are deterministic functions, so
-  browsing never calls a model.
+  and compare again).
 
 ## Value
 

@@ -35,6 +35,18 @@
   in `inst/examples/quail-domain-scanners.R`, and a Modal H100
   deployment template in `deploy/quail-modal/`.
 
+- Upgraded
+  [`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)
+  for model-backed findings and Quail triage: accepts
+  `triage = triage_trajectories(...)` to open an interactive **Triage
+  workbench** with a clickable calibrated score histogram, live
+  threshold slider, browser cutoff sync, and pre-inference unassessed
+  gate disclosure; adds inline `<mark>` `char_span` highlighting in the
+  sanitized markdown transcript with bidirectional finding jumps; adds
+  `Triage score` and `Highest score` sorting, sidebar score pills,
+  minimum-score slider filtering, and a `Built-in` / `Model` / `Custom`
+  scanner origin filter strip on the overview.
+
 - [`as_trajectory_ellmer()`](https://jameshwade.github.io/scans/reference/as_trajectory_ellmer.md)
   now retains a non-empty `Chat$conversation_id` in
   `metadata$conversation_id` and uses it as the default `source_id` when

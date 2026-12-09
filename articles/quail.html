@@ -409,13 +409,49 @@ turns by a single explicit criterion before opening
 <span><span class="co">#&gt; <span style="color: #BCBCBC;">1</span> support/refund-untraced insufficient_evidence Capture loss recorded on requir…</span></span></code></pre></div>
 </div>
 <div class="section level2">
+<h2 id="inspect-triage-scores-and-inline-spans-in-scans_app">Inspect triage, scores, and inline spans in
+<code>scans_app()</code><a class="anchor" aria-label="anchor" href="#inspect-triage-scores-and-inline-spans-in-scans_app"></a>
+</h2>
+<p>Pass a <code><a href="../reference/triage_trajectories.html">triage_trajectories()</a></code> result and any saved or
+live <code><a href="../reference/quail_scanner.html">quail_scanner()</a></code> detectors directly into
+<code><a href="../reference/scans_app.html">scans_app()</a></code>:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/scans_app.html">scans_app</a></span><span class="op">(</span><span class="va">support</span>, scanners <span class="op">=</span> <span class="va">claim_scanner</span>, triage <span class="op">=</span> <span class="va">triage</span><span class="op">)</span></span></code></pre></div>
+<p>Opening <code><a href="../reference/scans_app.html">scans_app()</a></code> with model-backed scans and triage
+unlocks:</p>
+<ul>
+<li>
+<strong>Interactive Triage workbench</strong> above the cohort
+overview showing the evaluated criterion, a 10-bin calibrated
+<code>AI.SCORE</code> histogram with clickable cutoff bars, a live score
+threshold slider with browser-list cutoff sync, ranked candidate
+excerpts, and a disclosure listing trajectories gated out locally before
+inference.</li>
+<li>
+<strong>Score-aware sorting and filters</strong> in the sidebar:
+order by <code>Triage score</code> or <code>Highest score</code>, scan
+compact per-trajectory score pills, filter by minimum finding score, and
+isolate <code>Built-in</code>, <code>Model</code>, or
+<code>Custom</code> patterns from the overview origin strip.</li>
+<li>
+<strong>Inline transcript highlighting &amp; bidirectional
+jumps</strong>: verified <code>char_span</code> evidence renders inline
+as interactive <code>&lt;mark&gt;</code> highlights inside the sanitized
+markdown transcript, and clicking an excerpt or evidence mark jumps
+straight to the matching finding card and back.</li>
+</ul>
+<p>All score scrubbing, histogram filtering, and span navigation operate
+strictly on the retained bundle and triage snapshot with zero GPU
+calls.</p>
+</div>
+<div class="section level2">
 <h2 id="validate-against-reviewed-cases-and-freeze-offline">Validate against reviewed cases and freeze offline<a class="anchor" aria-label="anchor" href="#validate-against-reviewed-cases-and-freeze-offline"></a>
 </h2>
 <p>Because <code><a href="../reference/quail_scanner.html">quail_scanner()</a></code> builds on
 <code><a href="../reference/scanner.html">batch_scanner()</a></code>, <code><a href="../reference/validate_scanner.html">validate_scanner()</a></code> evaluates
 all eligible reviewed cases in a single batch call rather than one HTTP
 request per trajectory:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">examples</span> <span class="op">&lt;-</span> <span class="fu">support_reviewed_cases</span><span class="op">(</span><span class="va">claim_scanner</span><span class="op">)</span></span>
 <span><span class="va">validation</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/validate_scanner.html">validate_scanner</a></span><span class="op">(</span><span class="va">claim_scanner</span>, <span class="va">examples</span><span class="op">)</span></span>
 <span><span class="va">validation</span><span class="op">$</span><span class="va">summary</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"split"</span>, <span class="st">"scored"</span>, <span class="st">"true_positive"</span>, <span class="st">"false_positive"</span>, <span class="st">"false_negative"</span><span class="op">)</span><span class="op">]</span></span>
@@ -429,7 +465,7 @@ stakeholders can explore findings, scores, quoted <code>char_span</code>
 excerpts, and exact prompt/SQL provenance hashes
 (<code>prompt_hash</code>, <code>sql_hash</code>, <code>model</code>) in
 <code><a href="../reference/scans_app.html">scans_app()</a></code> without calling any model:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">saved</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/investigation_snapshot.html">investigation_snapshot</a></span><span class="op">(</span></span>
 <span>  <span class="va">support</span>,</span>
 <span>  application <span class="op">=</span> <span class="st">"Support assistant"</span>,</span>
@@ -455,7 +491,7 @@ authentication, a CPU FastAPI gateway delegating to a warm H100
 <code>QuailWorker</code>, and per-table <code>DocumentProvider</code>
 registration). After running
 <code>modal deploy deploy/quail-modal/app.py</code>:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">remote_backend</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/quail_backend.html">quail_backend</a></span><span class="op">(</span></span>
 <span>  endpoint <span class="op">=</span> <span class="st">"https://&lt;workspace&gt;--scans-quail-web.modal.run"</span>,</span>
 <span>  model <span class="op">=</span> <span class="st">"qwen3-4b-fp8"</span>,</span>

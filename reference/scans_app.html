@@ -70,7 +70,8 @@ without downloading every snapshot when the review app starts.</p>
 <span>  investigations <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/class.html" class="external-link">inherits</a></span><span class="op">(</span><span class="va">x</span>, <span class="st">"scans_investigation"</span><span class="op">)</span>,</span>
 <span>  reviews <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  chat_factory <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  scanners <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  scanners <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  triage <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -115,16 +116,24 @@ scans tools; its system prompt is retained with evidence instructions.</p></dd>
 
 
 <dt id="arg-scanners">scanners<a class="anchor" aria-label="anchor" href="#arg-scanners"></a></dt>
-<dd><p>Optional custom scanners: one <code><a href="scanner.html">scanner()</a></code> or a list of
-them. They appear with the built-in scans in Options, run with them on
-the loaded bundle, and their findings and assessment status are shown the
-same way. A saved investigation shows its saved custom results without
-them; applying current scanners reruns only the scanners supplied here.
-Scanners that could never run are refused rather than ignored: with a
-single saved investigation opened with <code>investigations = FALSE</code>, and
-with a comparison, whose sides are the saved analyses it compares (rerun
-each side with <code><a href="investigation_snapshot.html">investigation_snapshot()</a></code> and compare again). Custom
-scanners are deterministic functions, so browsing never calls a model.</p></dd>
+<dd><p>Optional custom or model-backed scanners: one <code><a href="scanner.html">scanner()</a></code>,
+<code><a href="scanner.html">batch_scanner()</a></code>, or <code><a href="quail_scanner.html">quail_scanner()</a></code>, or a list of them. They appear with
+the built-in scans in Options, run with them on the loaded bundle, and their
+findings, scores, verbatim <code>char_span</code> excerpts, and assessment status are
+shown in the evidence and transcript views. A saved investigation shows its
+saved results offline without resupplying them; applying current scanners
+reruns only the scanners supplied here. Scanners that could never run are
+refused rather than ignored: with a single saved investigation opened with
+<code>investigations = FALSE</code>, and with a comparison, whose sides are the saved
+analyses it compares (rerun each side with <code><a href="investigation_snapshot.html">investigation_snapshot()</a></code> and
+compare again).</p></dd>
+
+
+<dt id="arg-triage">triage<a class="anchor" aria-label="anchor" href="#arg-triage"></a></dt>
+<dd><p>Optional <code><a href="triage_trajectories.html">triage_trajectories()</a></code> result paired with a single
+bundle or saved investigation. Enables an interactive Triage workbench
+with score distribution, cutoff filtering, <code>Triage score</code> sorting, and
+inline highlighted triage excerpts. Defaults to <code>NULL</code>.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -257,6 +266,18 @@ opening of another investigation and no "Apply current scanners", so each
 side keeps the analysis the comparison reports. Ask evidence from the other
 side switches to that side, and a comparison link leaves any investigation
 opened over a side.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="triage-workbench">Triage workbench<a class="anchor" aria-label="anchor" href="#triage-workbench"></a></h2>
+
+
+<p>Pass a calibrated <code><a href="triage_trajectories.html">triage_trajectories()</a></code> result via <code>triage</code> alongside a
+single bundle or saved investigation to open an interactive Triage workbench
+above the overview: inspect the criterion and score decile histogram, scrub
+the minimum score cutoff (optionally syncing it to the sidebar browser list),
+jump directly to ranked excerpts highlighted inline in the transcript, and
+review excluded trajectories with their pre-inference gate reasons. Browsing
+the triage workbench runs zero model or GPU calls.</p>
     </div>
     <div class="section level2">
     <h2 id="posit-connect">Posit Connect<a class="anchor" aria-label="anchor" href="#posit-connect"></a></h2>

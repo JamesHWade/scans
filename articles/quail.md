@@ -348,6 +348,41 @@ triage$unassessed
 #> 1 support/refund-untraced insufficient_evidence Capture loss recorded on requir…
 ```
 
+## Inspect triage, scores, and inline spans in `scans_app()`
+
+Pass a
+[`triage_trajectories()`](https://jameshwade.github.io/scans/reference/triage_trajectories.md)
+result and any saved or live
+[`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md)
+detectors directly into
+[`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md):
+
+``` r
+
+scans_app(support, scanners = claim_scanner, triage = triage)
+```
+
+Opening
+[`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)
+with model-backed scans and triage unlocks:
+
+- **Interactive Triage workbench** above the cohort overview showing the
+  evaluated criterion, a 10-bin calibrated `AI.SCORE` histogram with
+  clickable cutoff bars, a live score threshold slider with browser-list
+  cutoff sync, ranked candidate excerpts, and a disclosure listing
+  trajectories gated out locally before inference.
+- **Score-aware sorting and filters** in the sidebar: order by
+  `Triage score` or `Highest score`, scan compact per-trajectory score
+  pills, filter by minimum finding score, and isolate `Built-in`,
+  `Model`, or `Custom` patterns from the overview origin strip.
+- **Inline transcript highlighting & bidirectional jumps**: verified
+  `char_span` evidence renders inline as interactive `<mark>` highlights
+  inside the sanitized markdown transcript, and clicking an excerpt or
+  evidence mark jumps straight to the matching finding card and back.
+
+All score scrubbing, histogram filtering, and span navigation operate
+strictly on the retained bundle and triage snapshot with zero GPU calls.
+
 ## Validate against reviewed cases and freeze offline
 
 Because
