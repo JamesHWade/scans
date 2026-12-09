@@ -61,7 +61,12 @@ scans_app_reviewed_mark <- function(label) {
 
 # Without a queue row (a caller that has only the record) the entry shows the
 # class its own finding counts imply and no reasons or review state.
-scans_app_entry_ui <- function(record, selected, queue = NULL) {
+scans_app_entry_ui <- function(
+  record,
+  selected,
+  queue = NULL,
+  triage_score = NA_real_
+) {
   if (is.null(queue)) {
     queue <- list(
       class = if (record$n_errors[[1L]] > 0L) {
@@ -84,6 +89,24 @@ scans_app_entry_ui <- function(record, selected, queue = NULL) {
     if (!is.na(record$user[[1L]])) record$user[[1L]],
     if (!is.na(elapsed)) scans_app_seconds(elapsed)
   )
+  max_score <- if ("max_score" %in% names(record)) {
+    record$max_score[[1L]]
+  } else {
+    NA_real_
+  }
+  score_pill <- if (is.numeric(triage_score) && is.finite(triage_score)) {
+    htmltools::tags$span(
+      class = "scans-app-score-pill scans-app-score-pill-triage",
+      title = "Triage criterion score",
+      sprintf("Triage %.2f", triage_score)
+    )
+  } else if (is.numeric(max_score) && is.finite(max_score)) {
+    htmltools::tags$span(
+      class = "scans-app-score-pill",
+      title = "Highest finding score",
+      sprintf("Score %.2f", max_score)
+    )
+  }
   shiny::actionLink(
     scans_app_entry_id(record$index[[1L]]),
     label = htmltools::tagList(
@@ -93,6 +116,7 @@ scans_app_entry_ui <- function(record, selected, queue = NULL) {
         htmltools::div(class = "scans-app-entry-title", record$title[[1L]]),
         htmltools::div(
           class = "scans-app-entry-facts",
+          score_pill,
           if (!is.na(record$parent_trajectory_id[[1L]] %||% NA)) {
             htmltools::tags$span(
               class = "scans-app-reason scans-app-subagent",

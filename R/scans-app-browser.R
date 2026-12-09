@@ -16,14 +16,23 @@ scans_app_entries_ui <- function(
   indices,
   queue,
   chosen = NULL,
-  limit = scans_app_entry_limit
+  limit = scans_app_entry_limit,
+  triage_scores = NULL
 ) {
   listed <- utils::head(indices, limit)
   entry <- function(index) {
+    t_score <- if (
+      is.data.frame(triage_scores) && index <= nrow(triage_scores)
+    ) {
+      triage_scores$score[[index]]
+    } else {
+      NA_real_
+    }
     scans_app_entry_ui(
       data$records[index, , drop = FALSE],
       selected = identical(chosen, index),
-      queue = queue[match(index, queue$index), , drop = FALSE]
+      queue = queue[match(index, queue$index), , drop = FALSE],
+      triage_score = t_score
     )
   }
   position <- if (!is.null(chosen)) match(chosen, indices)
@@ -216,7 +225,8 @@ scans_app_browser_server <- function(
         !identical(shiny::isolate(input$scans_app_view), "application")
       ) {
         shiny::isolate(state$selected())
-      }
+      },
+      triage_scores = if (!is.null(state$triage_scores)) state$triage_scores()
     )
   })
 
@@ -248,7 +258,16 @@ scans_app_browser_server <- function(
     if (is.null(current)) {
       return()
     }
-    id <- input$scans_app_inspect
+    req <- input$scans_app_inspect
+    event_id <- NULL
+    finding_id <- NULL
+    if (is.list(req)) {
+      id <- req$trajectory_id
+      event_id <- req$event_id
+      finding_id <- req$finding_id
+    } else {
+      id <- req
+    }
     if (!is.character(id) || length(id) != 1L || is.na(id)) {
       return()
     }
@@ -268,6 +287,20 @@ scans_app_browser_server <- function(
     }
     state$selected(index)
     bslib::nav_select("scans_app_view", "trajectory", session = session)
+    if (
+      scans_app_has_string(event_id) &&
+        event_id %in%
+          current$events$event_id[current$events$trajectory_id == id]
+    ) {
+      session$sendCustomMessage(
+        "scans-app-reveal",
+        list(
+          id = scans_app_event_dom_id(event_id),
+          event_id = event_id,
+          finding_id = if (scans_app_has_string(finding_id)) finding_id
+        )
+      )
+    }
   })
 
   # Promotion candidates need the bundle, so they are computed once per
@@ -312,6 +345,8 @@ scans_app_browser_server <- function(
         pattern = state$pattern_filter(),
         findings_only = isTRUE(input$scans_app_findings_only),
         review = state$review_filter(),
+        min_score = state$min_score_filter(),
+        triage_cutoff = state$triage_cutoff_active(),
         export_users = isTRUE(shiny::isolate(input$scans_app_export_users))
       )
     )
@@ -343,7 +378,7 @@ scans_app_browser_server <- function(
     if (is.null(current)) {
       return(scans_app_source_error_ui(state$application()))
     }
-    scans_app_transcript_ui(current, state$selected())
+    scans_app_transcript_ui(current, state$selected(), triage = state$triage)
   })
   output$scans_app_evidence <- shiny::renderUI({
     current <- state$data()
@@ -353,7 +388,8 @@ scans_app_browser_server <- function(
     scans_app_evidence_ui(
       current,
       state$selected(),
-      chat = !is.null(chat_factory)
+      chat = !is.null(chat_factory),
+      triage = state$triage
     )
   })
 }

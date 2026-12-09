@@ -2136,3 +2136,92 @@ td.scans-app-cell-meter .scans-app-meter { margin-left: auto; }
 .scans-app-timeline-break { fill: var(--bs-body-bg); stroke: var(--scans-app-muted); stroke-width: 1px; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
 .scans-app-timeline-axis { display: flex; justify-content: space-between; gap: 1rem; margin-top: .4rem; color: var(--scans-app-muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
 .scans-app-timeline-list { margin: .4rem 0 0; padding-left: 1.4rem; }
+
+/* Model-backed scores, scanner origins, inline span highlights, and Triage workbench. */
+.scans-app-badge-score { background: var(--scans-app-primary-soft); color: #36399c; font-variant-numeric: tabular-nums; }
+.scans-app-badge-model { background: #eef4ff; border-color: #d3e1ff; color: #244a99; }
+.scans-app-badge-custom { background: #f3effe; border-color: #dfd6fc; color: #5433a6; }
+
+.scans-app-score-pill { display: inline-flex; align-items: center; padding: .05rem .42rem; border: 1px solid #c9ccf7; border-radius: 999px; background: var(--scans-app-primary-soft); color: #36399c; font-size: .72rem; font-weight: 650; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scans-app-score-pill-triage { border-color: #b7cffc; background: #e8f1ff; color: #1d4ed8; }
+
+.scans-app-span-highlight { background: rgba(226, 160, 63, .22); color: inherit; padding: .05em .18em; border-radius: .2rem; border-bottom: 2px solid #d98218; cursor: pointer; transition: background-color 120ms ease, box-shadow 120ms ease; }
+.scans-app-span-highlight-error { background: rgba(201, 55, 44, .16); border-bottom-color: var(--scans-app-danger); }
+.scans-app-span-highlight-triage { background: rgba(83, 86, 201, .16); border-bottom-color: var(--scans-app-primary); }
+.scans-app-span-highlight:hover, .scans-app-span-highlight:focus-visible { background: rgba(226, 160, 63, .36); outline: 0; }
+.scans-app-span-highlight-error:hover, .scans-app-span-highlight-error:focus-visible { background: rgba(201, 55, 44, .26); }
+.scans-app-span-highlight-triage:hover, .scans-app-span-highlight-triage:focus-visible { background: rgba(83, 86, 201, .28); }
+.scans-app-span-highlight.scans-app-span-active { box-shadow: 0 0 0 2px var(--scans-app-primary); background: rgba(83, 86, 201, .24); }
+
+.scans-app-finding.scans-app-finding-active,
+.scans-app-triage-card.scans-app-finding-active { background: var(--scans-app-primary-soft); box-shadow: inset 3px 0 0 var(--scans-app-primary); padding-left: .65rem; border-radius: .25rem; }
+.scans-app-evidence-span[role="button"] { cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.scans-app-evidence-span[role="button"]:hover,
+.scans-app-evidence-span[role="button"]:focus-visible { background: #e1e3ff; border-left-color: #36399c; outline: 0; }
+
+.scans-app-origin-bar { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.scans-app-origin-pill { padding: .24rem .7rem; border: 1px solid var(--scans-app-line); border-radius: 999px; background: var(--scans-app-panel); color: var(--scans-app-muted); font-size: .8rem; font-weight: 550; line-height: 1.35; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
+.scans-app-origin-pill:hover, .scans-app-origin-pill:focus-visible { border-color: var(--scans-app-primary); color: var(--scans-app-ink); outline: 0; }
+.scans-app-origin-pill[aria-pressed="true"] { border-color: var(--scans-app-primary); background: var(--scans-app-primary-soft); color: #36399c; font-weight: 650; }
+.scans-app-pattern-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+
+.scans-app-triage { padding: 1.1rem 1.5rem 1.35rem; border-bottom: 1px solid var(--scans-app-line); background: linear-gradient(180deg, rgba(83, 86, 201, .035), transparent 9rem); }
+.scans-app-triage > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; font-size: 1.05rem; cursor: pointer; }
+.scans-app-triage-summary-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.scans-app-triage-criterion { margin-top: .8rem; padding: .7rem .9rem; border: 1px solid var(--scans-app-line); border-left: 3px solid var(--scans-app-primary); border-radius: .35rem; background: var(--scans-app-panel); }
+.scans-app-triage-criterion-label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--scans-app-muted); margin-bottom: .2rem; }
+.scans-app-triage-criterion p { margin: 0; font-size: .92rem; line-height: 1.5; color: var(--scans-app-ink); }
+.scans-app-triage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin-top: .9rem; }
+.scans-app-triage-slider .shiny-input-container { margin-bottom: 0; }
+.scans-app-triage-slider .control-label { font-size: .8rem; font-weight: 600; color: var(--scans-app-muted); margin-bottom: .15rem; }
+.scans-app-triage-controls .form-switch { margin-bottom: 0; padding-top: .9rem; font-size: .85rem; }
+.scans-app-triage-summary-count { margin-left: auto; font-size: .85rem; font-weight: 600; color: var(--scans-app-muted); font-variant-numeric: tabular-nums; }
+
+.scans-app-triage-hist { margin-top: .9rem; }
+.scans-app-triage-bars { position: relative; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .35rem; align-items: end; padding: .4rem .2rem 0; border-bottom: 1px solid var(--scans-app-line); }
+.scans-app-triage-cutoff { position: absolute; top: 0; bottom: 1.3rem; border-left: 2px dashed var(--scans-app-primary); pointer-events: none; z-index: 3; transition: left 120ms ease; }
+.scans-app-triage-cutoff span { position: absolute; top: -.15rem; left: .25rem; padding: .05rem .3rem; border-radius: .2rem; background: var(--scans-app-primary); color: #ffffff; font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.scans-app-triage-bar { position: relative; display: flex; flex-direction: column; align-items: center; gap: .18rem; padding: 0; border: 0; background: transparent; cursor: pointer; font-variant-numeric: tabular-nums; }
+.scans-app-triage-bar:disabled { cursor: default; }
+.scans-app-triage-bar-track { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 4.75rem; }
+.scans-app-triage-bar-fill { display: block; width: 78%; border-radius: .2rem .2rem 0 0; background: var(--scans-app-primary); transition: background-color 120ms ease, opacity 120ms ease; }
+.scans-app-triage-bar-muted .scans-app-triage-bar-fill { background: var(--scans-app-series-clean); opacity: .55; }
+.scans-app-triage-bar:not(:disabled):hover .scans-app-triage-bar-fill,
+.scans-app-triage-bar[aria-pressed="true"] .scans-app-triage-bar-fill { background: #36399c; opacity: 1; }
+.scans-app-triage-bar-count { font-size: .72rem; font-weight: 600; color: var(--scans-app-ink); line-height: 1.1; }
+.scans-app-triage-bar-label { font-size: .7rem; color: var(--scans-app-muted); line-height: 1.3; padding-bottom: .25rem; }
+.scans-app-triage-bar:hover > .scans-app-bar-tip,
+.scans-app-triage-bar:focus-visible > .scans-app-bar-tip { display: flex; }
+.scans-app-triage-hist-note, .scans-app-triage-note { margin: .45rem 0 0; font-size: .8rem; color: var(--scans-app-muted); }
+
+.scans-app-triage-rows-wrap { margin-top: .85rem; }
+.scans-app-triage-rows { display: grid; border-top: 1px solid var(--scans-app-line); }
+.scans-app-triage-row { display: grid; grid-template-columns: 2.8rem 5.4rem minmax(0, 1fr) .8rem; align-items: center; gap: .75rem; width: 100%; padding: .65rem .5rem; border: 0; border-bottom: 1px solid var(--scans-app-line); background: transparent; color: var(--scans-app-ink); text-align: left; cursor: pointer; }
+.scans-app-triage-row:hover, .scans-app-triage-row:focus-visible { background: var(--scans-app-primary-soft); outline: 0; }
+.scans-app-triage-rank { font-size: .8rem; font-weight: 700; color: var(--scans-app-muted); font-variant-numeric: tabular-nums; }
+.scans-app-triage-score-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
+.scans-app-triage-score-cell .scans-app-meter { max-width: 4.5rem; margin-top: 0; }
+.scans-app-triage-row-main { display: flex; flex-direction: column; gap: .28rem; min-width: 0; }
+.scans-app-triage-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; min-width: 0; }
+.scans-app-triage-row-head strong { font-size: .9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24rem; }
+.scans-app-triage-row-id { font-size: .74rem; color: var(--scans-app-muted); }
+.scans-app-triage-row-excerpt { display: block; padding-left: .55rem; border-left: 2px solid var(--scans-app-primary); font-size: .82rem; font-style: italic; color: #434b59; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scans-app-triage-row > .fa { color: var(--scans-app-muted); font-size: .75rem; }
+
+.scans-app-triage-unassessed { margin-top: .85rem; font-size: .84rem; color: var(--scans-app-muted); }
+.scans-app-triage-unassessed > summary { cursor: pointer; width: fit-content; }
+.scans-app-triage-unassessed-list { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .35rem; }
+
+.scans-app-triage-card { padding: .85rem 0 .95rem; border-bottom: 1px solid var(--scans-app-line); }
+.scans-app-triage-card-meta { display: flex; align-items: center; gap: .6rem; margin-top: .45rem; }
+.scans-app-triage-card-meta .scans-app-meter { margin-top: 0; max-width: 6.5rem; }
+.scans-app-triage-card-criterion { margin: .5rem 0 .35rem; font-size: .84rem; color: #3c4554; line-height: 1.45; }
+
+@media (max-width: 700px) {
+  .scans-app-triage { padding-inline: .8rem; }
+  .scans-app-triage-row { grid-template-columns: 2.3rem 4.6rem minmax(0, 1fr) .8rem; gap: .5rem; }
+  .scans-app-triage-row-id { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scans-app-span-highlight, .scans-app-triage-cutoff, .scans-app-triage-bar-fill, .scans-app-origin-pill, .scans-app-evidence-span[role="button"] { transition: none; }
+}
