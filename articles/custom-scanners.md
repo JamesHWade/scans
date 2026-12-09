@@ -573,3 +573,22 @@ browsing never calls a model.
 
 scans_app(support, scanners = list(claims_v2))
 ```
+
+## When phrases are not enough: Quail AI-SQL scanners
+
+When a detector needs semantic judgment across paraphrases — such as
+telling an actual action claim apart from a conditional offer or a
+customer quote — use
+[`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md)
+with an explicit
+[`quail_backend()`](https://jameshwade.github.io/scans/reference/quail_backend.md).
+It shares the same
+[`assess_trajectory_scans()`](https://jameshwade.github.io/scans/reference/assess_trajectory_scans.md),
+[`validate_scanner()`](https://jameshwade.github.io/scans/reference/validate_scanner.md),
+[`investigation_snapshot()`](https://jameshwade.github.io/scans/reference/investigation_snapshot.md),
+and
+[`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)
+contracts while keeping capture-loss gating local and running compatible
+scanners in a single fused SQL pass. See
+[`vignette("quail")`](https://jameshwade.github.io/scans/articles/quail.md)
+and `inst/examples/quail-domain-scanners.R`.

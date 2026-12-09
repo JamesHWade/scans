@@ -33,13 +33,13 @@ runs$baseline$manifest[c("application", "snapshot_id")]
 #> [1] "Order support (baseline)"
 #> 
 #> $snapshot_id
-#> [1] "sha256:0aef6b2019e59915f9021c040ae91b070c03aa743a6d0ddc0b12de58c87b4cd5"
+#> [1] "sha256:171d59762d5686fd54707e530d707d62dfddc0cb8754e4144645165dcd71d2a8"
 runs$candidate$manifest[c("application", "snapshot_id")]
 #> $application
 #> [1] "Order support (candidate)"
 #> 
 #> $snapshot_id
-#> [1] "sha256:c576a8d2c0201942cae62aeff7894b57c144b473acc4cd2e5f7fa3bb170f32ec"
+#> [1] "sha256:8200fb8e157d5e78501aa4353b3adf88c4c53616ed047a544740abb99c3df723"
 ```
 
 Each side is a saved investigation. That gives the comparison a snapshot
@@ -298,11 +298,11 @@ Printing leads with what was not compared.
 comparison
 #> <scans_comparison> Order support (baseline) -> Order support (candidate)
 #> Key: sample_id; dataset version
-#> sha256:ae7a01d65e6fad428cab233959ee66ec1a061570c908ccee3b66977d2af4cabb
+#> sha256:114ee6a39a3fb3fa0346d78898040abddcf33b8894b4ec051a8b1f23850383cf
 #> Baseline snapshot:
-#> sha256:1ca62d3792736157a2afee3d79f6627cd3cd8517f08bc91bbdde745663034d72
+#> sha256:ba2956436c562ae422af4e03c9d4af4d6e2cd36766b9ae16593dae0877e46337
 #> Candidate snapshot:
-#> sha256:ada06b31d67100bd556cb98d0e3378baaee23ac8ce3dc6c00b36a7860c169846
+#> sha256:581ab6e780f38d96aa4f2701a3ea10bfdb4711de9d8dc706d04971e624900c80
 #> 
 #> ── Not compared
 #> ! 1 trajectory only in the baseline

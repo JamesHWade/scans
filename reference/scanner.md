@@ -25,13 +25,32 @@ scanner(
   settings = list()
 )
 
+batch_scanner(
+  name,
+  fn,
+  description,
+  required_evidence,
+  eligibility_fn = NULL,
+  origin = c("custom", "model"),
+  version = "1",
+  severity = "warning",
+  settings = list()
+)
+
+scanner_batch_results(
+  findings = scanner_findings(),
+  unassessed = list(),
+  failures = character()
+)
+
 scanner_findings(
   event_id = NA_character_,
   label = character(),
   explanation = character(),
   turn_id = NA_character_,
   event_ids = NULL,
-  value = NULL
+  value = NULL,
+  trajectory_id = NULL
 )
 
 scanner_unassessed(status, reason)
@@ -47,8 +66,9 @@ scanner_unassessed(status, reason)
 
 - fn:
 
-  A function of `trajectory` and `settings`. It must be deterministic
-  and must not call a model or tool.
+  For `scanner()`, a function of `trajectory` and `settings`. It must be
+  deterministic and must not call a model or tool. For
+  `batch_scanner()`, a function of `bundle` and `settings`.
 
 - description:
 
@@ -75,6 +95,33 @@ scanner_unassessed(status, reason)
   hold only data a saved investigation can store: no functions,
   environments, or objects of other classes.
 
+- eligibility_fn:
+
+  Optional per-trajectory gating function
+  `eligibility_fn(trajectory, settings)` run locally before `fn` on a
+  `batch_scanner()`. Returning `scanner_unassessed()` excludes that
+  trajectory from the batch; returning `TRUE` or `NULL` marks it
+  eligible.
+
+- origin:
+
+  Scanner origin for saved investigations: `"custom"` or `"model"`.
+
+- findings:
+
+  A `scanner_findings()` tibble with a `trajectory_id` column when rows
+  are present.
+
+- unassessed:
+
+  Optional named list (by `trajectory_id`) of `scanner_unassessed()`
+  results returned by a batch scanner.
+
+- failures:
+
+  Optional named character vector (by `trajectory_id`) of failure kinds
+  (`"error"`, `"result"`, or `"reference"`) returned by a batch scanner.
+
 - event_id, turn_id:
 
   Primary evidence identities for each finding, from the scanned
@@ -98,6 +145,12 @@ scanner_unassessed(status, reason)
   Optional list of scan-specific structured details, one per finding.
   Like `settings`, it must hold only data a saved investigation can
   store; otherwise the result is an execution failure.
+
+- trajectory_id:
+
+  Optional trajectory identifiers for each finding, used by
+  `batch_scanner()`. When supplied, `trajectory_id` is included as a
+  column on the returned findings tibble.
 
 - status:
 
@@ -163,6 +216,14 @@ scanner in bundle trajectory order, then by the primary event, then in
 the order returned. They do not change when other scanners are added,
 removed, or deselected, and built-in identifiers never change because a
 custom scanner ran.
+
+A batch scanner works like `scanner()`, except `fn(bundle, settings)` is
+called once over the subset
+[TrajectoryBundle](https://jameshwade.github.io/scans/reference/TrajectoryBundle.md)
+of eligible trajectories and must return `scanner_batch_results()` or a
+`scanner_findings()` table with a `trajectory_id` column. Use
+`batch_scanner()` for engines such as Quail that co-plan inference
+across many trajectories at once.
 
 ## Examples
 

@@ -46,6 +46,7 @@
     <li><a class="dropdown-item" href="articles/custom-scanners.html">Write and validate a domain-specific scanner</a></li>
     <li><a class="dropdown-item" href="articles/investigate.html">Investigate a support assistant offline</a></li>
     <li><a class="dropdown-item" href="articles/matched-comparison.html">Compare a change on matched cases</a></li>
+    <li><a class="dropdown-item" href="articles/quail.html">Semantic scanning and triage with Quail AI-SQL</a></li>
     <li><a class="dropdown-item" href="articles/reviewed-examples.html">Turn a review into an improvement example</a></li>
   </ul>
 </li>
@@ -264,6 +265,11 @@
 <span><span class="va">chat</span> <span class="op">&lt;-</span> <span class="fu">ellmer</span><span class="fu">::</span><span class="fu"><a href="https://ellmer.tidyverse.org/reference/chat_openai.html" class="external-link">chat_openai</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="va">chat</span><span class="op">$</span><span class="fu">set_tools</span><span class="op">(</span><span class="va">tools</span><span class="op">)</span></span></code></pre></div>
 <p><code><a href="reference/scans_tools.html">scans_tools()</a></code> returns ordinary ellmer tools with bounded pages, evidence identities, exact R-computed summaries, and explicit missing-data and content limits. Saved investigations retain their saved findings and settings. The tools cannot replay agent actions, execute arbitrary code, fetch sources, or write reviews. See <a href="https://jameshwade.github.io/scans/reference/scans_tools.html">the tool reference</a>.</p>
+</div>
+<div class="section level2">
+<h2 id="semantic-scanning-and-triage-with-quail-ai-sql">Semantic scanning and triage with Quail AI-SQL<a class="anchor" aria-label="anchor" href="#semantic-scanning-and-triage-with-quail-ai-sql"></a>
+</h2>
+<p>When structural or regex rules miss paraphrases, you can optionally connect a <a href="https://fsdatalab.github.io/" class="external-link">Quail</a> AI-SQL backend using <code><a href="reference/quail_backend.html">quail_backend()</a></code>, inspect estimated token budgets first with <code>dry_run = TRUE</code>, declare semantic detectors with <code><a href="reference/quail_scanner.html">quail_scanner()</a></code>, and rank trajectories for review with <code><a href="reference/triage_trajectories.html">triage_trajectories()</a></code>. Capture-loss gating runs locally in R before any remote execution, compatible scanners fuse into one SQL query, and saved investigations store <code>origin = "model"</code> provenance (<code>model</code>, <code>prompt_hash</code>, <code>sql_hash</code>) plus verified <code>char_span</code> excerpts so <code><a href="reference/scans_app.html">scans_app()</a></code> stays zero-model and offline at review time. See <a href="https://jameshwade.github.io/scans/articles/quail.html">Semantic scanning and triage with Quail AI-SQL</a> and <code>deploy/quail-modal/</code>.</p>
 </div>
 <div class="section level2">
 <h2 id="scope">Scope<a class="anchor" aria-label="anchor" href="#scope"></a>

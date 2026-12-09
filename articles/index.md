@@ -12,6 +12,8 @@
   offline](https://jameshwade.github.io/scans/articles/investigate.md):
 - [Compare a change on matched
   cases](https://jameshwade.github.io/scans/articles/matched-comparison.md):
+- [Semantic scanning and triage with Quail
+  AI-SQL](https://jameshwade.github.io/scans/articles/quail.md):
 - [Turn a review into an improvement
   example](https://jameshwade.github.io/scans/articles/reviewed-examples.md):
 - [Get started with

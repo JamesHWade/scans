@@ -28,6 +28,9 @@
   [`trajectory_evaluations()`](https://jameshwade.github.io/scans/reference/trajectory_accessors.md)
   [`trajectory_losses()`](https://jameshwade.github.io/scans/reference/trajectory_accessors.md)
   : Test for or extract data from a trajectory bundle
+- [`trajectory_exchanges()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  [`trajectory_transcripts()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  : Project canonical exchange and transcript views
 
 ## Trajectory diagnostics
 
@@ -44,9 +47,13 @@
 - [`scan_registry()`](https://jameshwade.github.io/scans/reference/scan_registry.md)
   : Available trajectory scans
 - [`scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  [`batch_scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  [`scanner_batch_results()`](https://jameshwade.github.io/scans/reference/scanner.md)
   [`scanner_findings()`](https://jameshwade.github.io/scans/reference/scanner.md)
   [`scanner_unassessed()`](https://jameshwade.github.io/scans/reference/scanner.md)
   : Define a custom deterministic scanner
+- [`scans_budget()`](https://jameshwade.github.io/scans/reference/scans_budget.md)
+  : Configure execution budgets for remote or model-backed scans
 - [`read_connect_traces()`](https://jameshwade.github.io/scans/reference/read_connect_traces.md)
   : Read OpenTelemetry traces from Posit Connect
 - [`read_otel_traces()`](https://jameshwade.github.io/scans/reference/read_otel_traces.md)
@@ -112,3 +119,22 @@
   : Check reviewed scanner targets against retained evidence
 - [`validate_scanner()`](https://jameshwade.github.io/scans/reference/validate_scanner.md)
   : Validate a custom scanner against reviewed cases
+
+## Quail AI-SQL engine
+
+- [`quail_backend()`](https://jameshwade.github.io/scans/reference/quail_backend.md)
+  : Configure a Quail AI-SQL backend
+
+- [`quail_tables()`](https://jameshwade.github.io/scans/reference/quail_tables.md)
+  : Export flat relational tables for Quail AI-SQL
+
+- [`quail_query()`](https://jameshwade.github.io/scans/reference/quail_query.md)
+  : Execute a hybrid SQL and AI query with Quail
+
+- [`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md)
+  : Define a model-backed batch scanner using Quail AI-SQL
+
+- [`triage_trajectories()`](https://jameshwade.github.io/scans/reference/triage_trajectories.md)
+  :
+
+  Rank trajectories for review using calibrated Quail `AI.SCORE`

@@ -24,6 +24,7 @@
     <li><a class="dropdown-item" href="../articles/custom-scanners.html">Write and validate a domain-specific scanner</a></li>
     <li><a class="dropdown-item" href="../articles/investigate.html">Investigate a support assistant offline</a></li>
     <li><a class="dropdown-item" href="../articles/matched-comparison.html">Compare a change on matched cases</a></li>
+    <li><a class="dropdown-item" href="../articles/quail.html">Semantic scanning and triage with Quail AI-SQL</a></li>
     <li><a class="dropdown-item" href="../articles/reviewed-examples.html">Turn a review into an improvement example</a></li>
   </ul></li>
 <li class="nav-item"><a class="nav-link" href="../news/index.html">Changelog</a></li>
@@ -119,6 +120,13 @@
 
         </dt>
         <dd>Test for or extract data from a trajectory bundle</dd>
+
+        <dt>
+
+          <code><a href="trajectory_views.html">trajectory_exchanges()</a></code> <code><a href="trajectory_views.html">trajectory_transcripts()</a></code>
+
+        </dt>
+        <dd>Project canonical exchange and transcript views</dd>
       </dl></div><div class="section level2">
       <h2 id="trajectory-diagnostics">Trajectory diagnostics<a class="anchor" aria-label="anchor" href="#trajectory-diagnostics"></a></h2>
 
@@ -173,10 +181,17 @@
 
         <dt>
 
-          <code><a href="scanner.html">scanner()</a></code> <code><a href="scanner.html">scanner_findings()</a></code> <code><a href="scanner.html">scanner_unassessed()</a></code>
+          <code><a href="scanner.html">scanner()</a></code> <code><a href="scanner.html">batch_scanner()</a></code> <code><a href="scanner.html">scanner_batch_results()</a></code> <code><a href="scanner.html">scanner_findings()</a></code> <code><a href="scanner.html">scanner_unassessed()</a></code>
 
         </dt>
         <dd>Define a custom deterministic scanner</dd>
+
+        <dt>
+
+          <code><a href="scans_budget.html">scans_budget()</a></code>
+
+        </dt>
+        <dd>Configure execution budgets for remote or model-backed scans</dd>
 
         <dt>
 
@@ -379,6 +394,50 @@
 
         </dt>
         <dd>Validate a custom scanner against reviewed cases</dd>
+      </dl></div><div class="section level2">
+      <h2 id="quail-ai-sql-engine">Quail AI-SQL engine<a class="anchor" aria-label="anchor" href="#quail-ai-sql-engine"></a></h2>
+
+
+
+      <dl></dl></div><div class="section level2">
+
+
+
+
+      <dl><dt>
+
+          <code><a href="quail_backend.html">quail_backend()</a></code>
+
+        </dt>
+        <dd>Configure a Quail AI-SQL backend</dd>
+
+        <dt>
+
+          <code><a href="quail_tables.html">quail_tables()</a></code>
+
+        </dt>
+        <dd>Export flat relational tables for Quail AI-SQL</dd>
+
+        <dt>
+
+          <code><a href="quail_query.html">quail_query()</a></code>
+
+        </dt>
+        <dd>Execute a hybrid SQL and AI query with Quail</dd>
+
+        <dt>
+
+          <code><a href="quail_scanner.html">quail_scanner()</a></code>
+
+        </dt>
+        <dd>Define a model-backed batch scanner using Quail AI-SQL</dd>
+
+        <dt>
+
+          <code><a href="triage_trajectories.html">triage_trajectories()</a></code>
+
+        </dt>
+        <dd>Rank trajectories for review using calibrated Quail <code>AI.SCORE</code></dd>
       </dl></div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>

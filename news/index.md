@@ -2,6 +2,39 @@
 
 ## scans 0.0.0.9000
 
+- New
+  [`trajectory_exchanges()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  and
+  [`trajectory_transcripts()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  project a `TrajectoryBundle` into flat, scalar tibbles with no list
+  columns for tidy inspection and AI-SQL export.
+
+- New
+  [`batch_scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  and
+  [`scanner_batch_results()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  add an engine-agnostic batch scanner seam with local `eligibility_fn`
+  pre-gating, `origin = "model"` provenance tracking in saved
+  investigations, `char_span` reference validation and blockquote
+  rendering in
+  [`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md),
+  and single-batch execution inside
+  [`validate_scanner()`](https://jameshwade.github.io/scans/reference/validate_scanner.md).
+
+- New Quail AI-SQL integration
+  ([`quail_backend()`](https://jameshwade.github.io/scans/reference/quail_backend.md),
+  [`quail_tables()`](https://jameshwade.github.io/scans/reference/quail_tables.md),
+  [`quail_query()`](https://jameshwade.github.io/scans/reference/quail_query.md),
+  [`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md),
+  [`triage_trajectories()`](https://jameshwade.github.io/scans/reference/triage_trajectories.md),
+  and
+  [`scans_budget()`](https://jameshwade.github.io/scans/reference/scans_budget.md))
+  adds explicit remote GPU query execution, pre-flight `dry_run` token
+  budgeting, multi-scanner SQL fusion, single-pass `AI.SCORE` triage,
+  `AI.EXTRACT_SPAN` evidence grounding, worked domain scanner examples
+  in `inst/examples/quail-domain-scanners.R`, and a Modal H100
+  deployment template in `deploy/quail-modal/`.
+
 - [`as_trajectory_ellmer()`](https://jameshwade.github.io/scans/reference/as_trajectory_ellmer.md)
   now retains a non-empty `Chat$conversation_id` in
   `metadata$conversation_id` and uses it as the default `source_id` when

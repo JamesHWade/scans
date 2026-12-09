@@ -293,6 +293,26 @@ The tools cannot replay agent actions, execute arbitrary code, fetch
 sources, or write reviews. See [the tool
 reference](https://jameshwade.github.io/scans/reference/scans_tools.html).
 
+## Semantic scanning and triage with Quail AI-SQL
+
+When structural or regex rules miss paraphrases, you can optionally
+connect a [Quail](https://fsdatalab.github.io/) AI-SQL backend using
+[`quail_backend()`](https://jameshwade.github.io/scans/reference/quail_backend.md),
+inspect estimated token budgets first with `dry_run = TRUE`, declare
+semantic detectors with
+[`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md),
+and rank trajectories for review with
+[`triage_trajectories()`](https://jameshwade.github.io/scans/reference/triage_trajectories.md).
+Capture-loss gating runs locally in R before any remote execution,
+compatible scanners fuse into one SQL query, and saved investigations
+store `origin = "model"` provenance (`model`, `prompt_hash`, `sql_hash`)
+plus verified `char_span` excerpts so
+[`scans_app()`](https://jameshwade.github.io/scans/reference/scans_app.md)
+stays zero-model and offline at review time. See [Semantic scanning and
+triage with Quail
+AI-SQL](https://jameshwade.github.io/scans/articles/quail.html) and
+`deploy/quail-modal/`.
+
 ## Scope
 
 scans is post-run and read-only. It does not execute an agent, replay
@@ -362,6 +382,9 @@ Scans.
   [`trajectory_evaluations()`](https://jameshwade.github.io/scans/reference/trajectory_accessors.md)
   [`trajectory_losses()`](https://jameshwade.github.io/scans/reference/trajectory_accessors.md)
   : Test for or extract data from a trajectory bundle
+- [`trajectory_exchanges()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  [`trajectory_transcripts()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
+  : Project canonical exchange and transcript views
 
 ## Trajectory diagnostics
 
@@ -378,9 +401,13 @@ Scans.
 - [`scan_registry()`](https://jameshwade.github.io/scans/reference/scan_registry.md)
   : Available trajectory scans
 - [`scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  [`batch_scanner()`](https://jameshwade.github.io/scans/reference/scanner.md)
+  [`scanner_batch_results()`](https://jameshwade.github.io/scans/reference/scanner.md)
   [`scanner_findings()`](https://jameshwade.github.io/scans/reference/scanner.md)
   [`scanner_unassessed()`](https://jameshwade.github.io/scans/reference/scanner.md)
   : Define a custom deterministic scanner
+- [`scans_budget()`](https://jameshwade.github.io/scans/reference/scans_budget.md)
+  : Configure execution budgets for remote or model-backed scans
 - [`read_connect_traces()`](https://jameshwade.github.io/scans/reference/read_connect_traces.md)
   : Read OpenTelemetry traces from Posit Connect
 - [`read_otel_traces()`](https://jameshwade.github.io/scans/reference/read_otel_traces.md)
@@ -447,6 +474,25 @@ Scans.
 - [`validate_scanner()`](https://jameshwade.github.io/scans/reference/validate_scanner.md)
   : Validate a custom scanner against reviewed cases
 
+## Quail AI-SQL engine
+
+- [`quail_backend()`](https://jameshwade.github.io/scans/reference/quail_backend.md)
+  : Configure a Quail AI-SQL backend
+
+- [`quail_tables()`](https://jameshwade.github.io/scans/reference/quail_tables.md)
+  : Export flat relational tables for Quail AI-SQL
+
+- [`quail_query()`](https://jameshwade.github.io/scans/reference/quail_query.md)
+  : Execute a hybrid SQL and AI query with Quail
+
+- [`quail_scanner()`](https://jameshwade.github.io/scans/reference/quail_scanner.md)
+  : Define a model-backed batch scanner using Quail AI-SQL
+
+- [`triage_trajectories()`](https://jameshwade.github.io/scans/reference/triage_trajectories.md)
+  :
+
+  Rank trajectories for review using calibrated Quail `AI.SCORE`
+
 # Articles
 
 ### All vignettes
@@ -461,6 +507,8 @@ Scans.
   offline](https://jameshwade.github.io/scans/articles/investigate.md):
 - [Compare a change on matched
   cases](https://jameshwade.github.io/scans/articles/matched-comparison.md):
+- [Semantic scanning and triage with Quail
+  AI-SQL](https://jameshwade.github.io/scans/articles/quail.md):
 - [Turn a review into an improvement
   example](https://jameshwade.github.io/scans/articles/reviewed-examples.md):
 - [Get started with

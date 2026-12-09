@@ -12,6 +12,7 @@
 <url><loc>https://jameshwade.github.io/scans/articles/index.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/articles/investigate.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/articles/matched-comparison.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/articles/quail.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/articles/reviewed-examples.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/articles/scans.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/authors.html</loc></url>
@@ -37,6 +38,10 @@
 <url><loc>https://jameshwade.github.io/scans/reference/is_scans_chat.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/measure_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/pair_trajectories.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/quail_backend.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/quail_query.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/quail_scanner.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/quail_tables.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/read_connect_traces.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/read_otel_traces.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/review_case.html</loc></url>
@@ -50,6 +55,7 @@
 <url><loc>https://jameshwade.github.io/scans/reference/scans_annotations.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_app.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_app_connect.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/scans_budget.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_chat.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_chat_app.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/scans_chat_prompts.html</loc></url>
@@ -59,6 +65,8 @@
 <url><loc>https://jameshwade.github.io/scans/reference/scans_tools.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/summarize_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/trajectory_accessors.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/trajectory_views.html</loc></url>
+<url><loc>https://jameshwade.github.io/scans/reference/triage_trajectories.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/validate_review_examples.html</loc></url>
 <url><loc>https://jameshwade.github.io/scans/reference/validate_scanner.html</loc></url>
 </urlset>

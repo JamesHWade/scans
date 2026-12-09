@@ -43,6 +43,7 @@
     <li><a class="dropdown-item" href="../articles/custom-scanners.html">Write and validate a domain-specific scanner</a></li>
     <li><a class="dropdown-item" href="../articles/investigate.html">Investigate a support assistant offline</a></li>
     <li><a class="dropdown-item" href="../articles/matched-comparison.html">Compare a change on matched cases</a></li>
+    <li><a class="dropdown-item" href="../articles/quail.html">Semantic scanning and triage with Quail AI-SQL</a></li>
     <li><a class="dropdown-item" href="../articles/reviewed-examples.html">Turn a review into an improvement example</a></li>
   </ul>
 </li>
@@ -596,6 +597,19 @@ Assessments panel shows their status and reason. Custom scanners are
 deterministic functions, so browsing never calls a model.</p>
 <div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/scans_app.html">scans_app</a></span><span class="op">(</span><span class="va">support</span>, scanners <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="va">claims_v2</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+</div>
+<div class="section level2">
+<h2 id="when-phrases-are-not-enough-quail-ai-sql-scanners">When phrases are not enough: Quail AI-SQL scanners<a class="anchor" aria-label="anchor" href="#when-phrases-are-not-enough-quail-ai-sql-scanners"></a>
+</h2>
+<p>When a detector needs semantic judgment across paraphrases — such as
+telling an actual action claim apart from a conditional offer or a
+customer quote — use <code><a href="../reference/quail_scanner.html">quail_scanner()</a></code> with an explicit
+<code><a href="../reference/quail_backend.html">quail_backend()</a></code>. It shares the same
+<code><a href="../reference/assess_trajectory_scans.html">assess_trajectory_scans()</a></code>, <code><a href="../reference/validate_scanner.html">validate_scanner()</a></code>,
+<code><a href="../reference/investigation_snapshot.html">investigation_snapshot()</a></code>, and <code><a href="../reference/scans_app.html">scans_app()</a></code>
+contracts while keeping capture-loss gating local and running compatible
+scanners in a single fused SQL pass. See <code><a href="../articles/quail.html">vignette("quail")</a></code>
+and <code>inst/examples/quail-domain-scanners.R</code>.</p>
 </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside>
