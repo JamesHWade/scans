@@ -44,14 +44,27 @@
 #' or deselected, and built-in identifiers never change because a custom
 #' scanner ran.
 #'
+#'   A batch scanner works like `scanner()`, except `fn(bundle, settings)` is
+#'   called once over the subset [TrajectoryBundle] of eligible trajectories and
+#'   must return [scanner_batch_results()] or a [scanner_findings()] table with
+#'   a `trajectory_id` column. Use [batch_scanner()] for engines such as Quail
+#'   that co-plan inference across many trajectories at once.
+#'
 #' @param name One scanner name: lower-case letters, digits, and underscores,
 #'   starting with a letter. It must not be the name of a built-in scan in
 #'   [scan_registry()].
-#' @param fn A function of `trajectory` and `settings`. It must be
-#'   deterministic and must not call a model or tool.
+#' @param fn For `scanner()`, a function of `trajectory` and `settings`. It must
+#'   be deterministic and must not call a model or tool. For `batch_scanner()`,
+#'   a function of `bundle` and `settings`.
 #' @param description One sentence describing what a finding means.
 #' @param required_evidence One sentence naming the recorded evidence the
 #'   scanner needs before it can assess a trajectory.
+#' @param eligibility_fn Optional per-trajectory gating function
+#'   `eligibility_fn(trajectory, settings)` run locally before `fn` on a
+#'   [batch_scanner()]. Returning [scanner_unassessed()] excludes that
+#'   trajectory from the batch; returning `TRUE` or `NULL` marks it eligible.
+#' @param origin Scanner origin for saved investigations: `"custom"` or
+#'   `"model"`.
 #' @param version One non-empty version string. Change it whenever `fn` or
 #'   its meaning changes; it is recorded with every finding and assessment.
 #' @param severity `"warning"` or `"error"`, applied to every finding.
@@ -129,6 +142,143 @@ scanner <- function(
   out
 }
 
+#' @rdname scanner
+#' @export
+batch_scanner <- function(
+  name,
+  fn,
+  description,
+  required_evidence,
+  eligibility_fn = NULL,
+  origin = c("custom", "model"),
+  version = "1",
+  severity = "warning",
+  settings = list()
+) {
+  call <- rlang::current_env()
+  origin <- rlang::arg_match(origin, c("custom", "model"), error_call = call)
+  if (!is.null(eligibility_fn) && !is.function(eligibility_fn)) {
+    scanner_abort(
+      "{.arg eligibility_fn} must be a function or {.code NULL}.",
+      call
+    )
+  }
+  out <- structure(
+    list(
+      name = name,
+      fn = fn,
+      eligibility_fn = eligibility_fn,
+      description = description,
+      required_evidence = required_evidence,
+      version = version,
+      severity = severity,
+      settings = settings,
+      origin = origin
+    ),
+    class = c("scans_batch_scanner", "scans_scanner")
+  )
+  scanner_check_fields(out, call)
+  out
+}
+
+#' @rdname scanner
+#' @param findings A [scanner_findings()] tibble with a `trajectory_id` column
+#'   when rows are present.
+#' @param unassessed Optional named list (by `trajectory_id`) of
+#'   [scanner_unassessed()] results returned by a batch scanner.
+#' @param failures Optional named character vector (by `trajectory_id`) of
+#'   failure kinds (`"error"`, `"result"`, or `"reference"`) returned by a
+#'   batch scanner.
+#' @export
+scanner_batch_results <- function(
+  findings = scanner_findings(),
+  unassessed = list(),
+  failures = character()
+) {
+  call <- rlang::current_env()
+  if (!inherits(findings, "scans_scanner_findings")) {
+    scanner_abort(
+      "{.arg findings} must be created with {.fn scanner_findings}.",
+      call
+    )
+  }
+  if (
+    nrow(findings) > 0L &&
+      (!"trajectory_id" %in% names(findings) ||
+        !is.character(findings$trajectory_id) ||
+        anyNA(findings$trajectory_id))
+  ) {
+    scanner_abort(
+      "{.arg findings} must include a non-missing {.field trajectory_id} column when rows are present.",
+      call
+    )
+  }
+  if (!is.list(unassessed)) {
+    scanner_abort("{.arg unassessed} must be a list.", call)
+  }
+  if (length(unassessed) > 0L) {
+    nm <- names(unassessed)
+    if (
+      is.null(nm) ||
+        anyNA(nm) ||
+        !all(nzchar(nm)) ||
+        !all(vapply(
+          unassessed,
+          inherits,
+          logical(1),
+          "scans_scanner_unassessed"
+        )) ||
+        !all(vapply(unassessed, scanner_is_unassessed, logical(1)))
+    ) {
+      scanner_abort(
+        "{.arg unassessed} must be a named list of {.fn scanner_unassessed} values.",
+        call
+      )
+    }
+  }
+  if (!is.character(failures)) {
+    scanner_abort("{.arg failures} must be a character vector.", call)
+  }
+  if (length(failures) > 0L) {
+    nm <- names(failures)
+    if (
+      is.null(nm) ||
+        anyNA(nm) ||
+        !all(nzchar(nm)) ||
+        !all(failures %in% names(scanner_failure_reasons))
+    ) {
+      scanner_abort(
+        "{.arg failures} must be a named character vector of failure kinds.",
+        call
+      )
+    }
+  }
+  structure(
+    list(
+      findings = findings,
+      unassessed = unassessed,
+      failures = failures
+    ),
+    class = "scans_scanner_batch_results"
+  )
+}
+
+scanner_origin <- function(x) {
+  x$origin %||% "custom"
+}
+
+scanner_is_batch <- function(x) {
+  inherits(x, "scans_batch_scanner")
+}
+
+scanner_model_names <- function(scanners) {
+  if (!length(scanners)) {
+    return(character())
+  }
+  origins <- vapply(scanners, scanner_origin, character(1))
+  names(scanners)[origins == "model"]
+}
+
 # Run by scanner() and again for every scanner passed to a call: a scanner's
 # fields can be changed after it is created, and a later release can add a
 # built-in with its name.
@@ -173,11 +323,39 @@ scanner_check_fields <- function(x, call) {
       call
     )
   }
+  if (
+    !is.null(x$origin) &&
+      (!rlang::is_string(x$origin) || !x$origin %in% c("custom", "model"))
+  ) {
+    scanner_abort("{.arg origin} must be {.val custom} or {.val model}.", call)
+  }
+  if (
+    scanner_is_batch(x) &&
+      !is.null(x$eligibility_fn) &&
+      !is.function(x$eligibility_fn)
+  ) {
+    scanner_abort(
+      "{.arg eligibility_fn} must be a function or {.code NULL}.",
+      call
+    )
+  }
 }
 
 #' @export
 print.scans_scanner <- function(x, ...) {
-  cli::cli_text("{.cls scans_scanner} {x$name} (version {x$version})")
+  tags <- character()
+  if (scanner_is_batch(x)) {
+    tags <- c(tags, "batch")
+  }
+  if (identical(scanner_origin(x), "model")) {
+    tags <- c(tags, "model")
+  }
+  suffix <- if (length(tags)) {
+    paste0(" [", paste(tags, collapse = ", "), "]")
+  } else {
+    ""
+  }
+  cli::cli_text("{.cls scans_scanner} {x$name} (version {x$version}){suffix}")
   cli::cli_text("{x$description}")
   cli::cli_text("Requires: {x$required_evidence}")
   invisible(x)
@@ -197,6 +375,9 @@ print.scans_scanner <- function(x, ...) {
 #' @param value Optional list of scan-specific structured details, one per
 #'   finding. Like `settings`, it must hold only data a saved investigation
 #'   can store; otherwise the result is an execution failure.
+#' @param trajectory_id Optional trajectory identifiers for each finding, used by
+#'   [batch_scanner()]. When supplied, `trajectory_id` is included as a column
+#'   on the returned findings tibble.
 #' @returns `scanner_findings()` returns a tibble of findings of class
 #'   `scans_scanner_findings`; call it with no arguments for a clean negative. `scanner_unassessed()` returns a value
 #'   that marks the trajectory as not assessed.
@@ -207,7 +388,8 @@ scanner_findings <- function(
   explanation = character(),
   turn_id = NA_character_,
   event_ids = NULL,
-  value = NULL
+  value = NULL,
+  trajectory_id = NULL
 ) {
   args <- vctrs::vec_recycle_common(
     turn_id = turn_id,
@@ -216,6 +398,7 @@ scanner_findings <- function(
     explanation = explanation,
     event_ids = event_ids,
     value = value,
+    trajectory_id = trajectory_id,
     .call = rlang::current_env()
   )
   size <- vctrs::vec_size(args$label)
@@ -225,6 +408,9 @@ scanner_findings <- function(
     label = args$label,
     explanation = args$explanation
   )
+  if (!is.null(args$trajectory_id)) {
+    out$trajectory_id <- as.character(args$trajectory_id)
+  }
   out$event_ids <- args$event_ids %||% rep(list(character()), size)
   out$value <- args$value %||% rep(list(list()), size)
   class(out) <- c("scans_scanner_findings", class(out))
@@ -332,6 +518,324 @@ scanner_strict_reasons <- c(
   reference = "The custom scanner returned a finding with a turn or event reference that is not in this trajectory, or whose event is not in its turn."
 )
 
+scanner_failure_outcome <- function(
+  item,
+  trajectory_id,
+  kind,
+  strict,
+  call,
+  parent = NULL
+) {
+  if (strict) {
+    name <- item$name
+    scans_abort(
+      c(
+        "Custom scanner {.val {name}} failed on trajectory {.val {trajectory_id}}.",
+        x = scanner_strict_reasons[[kind]],
+        i = "No findings were returned. {.fn assess_trajectory_scans} records the failure and keeps the other scanners' results."
+      ),
+      class = "scans_error_scanner_failure",
+      parent = parent,
+      call = call
+    )
+  }
+  list(
+    status = "execution_failure",
+    reason = scanner_failure_reasons[[kind]],
+    findings = NULL
+  )
+}
+
+scanner_make_trajectory <- function(
+  id,
+  info_row,
+  turns_df,
+  events_df,
+  evaluations_df,
+  losses_df
+) {
+  list(
+    trajectory_id = id,
+    info = info_row,
+    turns = turns_df[
+      order(turns_df$turn_index, method = "radix"),
+      ,
+      drop = FALSE
+    ],
+    events = events_df[
+      order(events_df$event_index, events_df$event_id, method = "radix"),
+      ,
+      drop = FALSE
+    ],
+    evaluations = evaluations_df,
+    losses = losses_df
+  )
+}
+
+scanner_subset_bundle <- function(x, ids) {
+  info <- trajectory_info(x)
+  if (length(ids) == nrow(info) && all(ids == info$trajectory_id)) {
+    return(x)
+  }
+  investigation_select(x, ids)$bundle
+}
+
+scanner_batch_eligibility <- function(item, trajectories, strict, call) {
+  n <- length(trajectories)
+  out <- vector("list", n)
+  if (is.null(item$eligibility_fn)) {
+    for (i in seq_len(n)) {
+      out[[i]] <- list(eligible = TRUE, outcome = NULL)
+    }
+    return(out)
+  }
+  for (i in seq_len(n)) {
+    traj <- trajectories[[i]]
+    res <- tryCatch(
+      withCallingHandlers(
+        item$eligibility_fn(traj, item$settings),
+        condition = scanner_contain_stop
+      ),
+      error = function(cnd) cnd
+    )
+    if (inherits(res, "error")) {
+      out[[i]] <- list(
+        eligible = FALSE,
+        outcome = scanner_failure_outcome(
+          item,
+          traj$trajectory_id,
+          "error",
+          strict,
+          call,
+          parent = res
+        )
+      )
+    } else if (inherits(res, "scans_scanner_unassessed")) {
+      if (!scanner_is_unassessed(res)) {
+        out[[i]] <- list(
+          eligible = FALSE,
+          outcome = scanner_failure_outcome(
+            item,
+            traj$trajectory_id,
+            "result",
+            strict,
+            call
+          )
+        )
+      } else {
+        out[[i]] <- list(
+          eligible = FALSE,
+          outcome = list(
+            status = res$status,
+            reason = res$reason,
+            findings = NULL
+          )
+        )
+      }
+    } else if (is.null(res) || isTRUE(res)) {
+      out[[i]] <- list(eligible = TRUE, outcome = NULL)
+    } else {
+      out[[i]] <- list(
+        eligible = FALSE,
+        outcome = scanner_failure_outcome(
+          item,
+          traj$trajectory_id,
+          "result",
+          strict,
+          call
+        )
+      )
+    }
+  }
+  out
+}
+
+scanner_run_batch <- function(
+  x,
+  item,
+  ids,
+  trajectories,
+  eligibility,
+  fused_result,
+  strict,
+  call
+) {
+  n <- length(ids)
+  outcomes <- vector("list", n)
+  eligible_idx <- which(vapply(eligibility, `[[`, logical(1), "eligible"))
+  for (i in setdiff(seq_len(n), eligible_idx)) {
+    outcomes[[i]] <- eligibility[[i]]$outcome
+  }
+  if (!length(eligible_idx)) {
+    return(outcomes)
+  }
+
+  eligible_ids <- ids[eligible_idx]
+  fail_all <- function(kind, parent = NULL) {
+    out <- outcomes
+    for (i in eligible_idx) {
+      out[[i]] <- scanner_failure_outcome(
+        item,
+        ids[[i]],
+        kind,
+        strict,
+        call,
+        parent = parent
+      )
+    }
+    out
+  }
+
+  result <- if (!is.null(fused_result)) {
+    fused_result
+  } else {
+    sub_bundle <- scanner_subset_bundle(x, eligible_ids)
+    tryCatch(
+      withCallingHandlers(
+        item$fn(sub_bundle, item$settings),
+        condition = scanner_contain_stop
+      ),
+      error = function(cnd) cnd
+    )
+  }
+
+  if (inherits(result, "error")) {
+    return(fail_all("error", result))
+  }
+
+  if (inherits(result, "scans_scanner_findings")) {
+    if (
+      nrow(result) > 0L &&
+        (!"trajectory_id" %in% names(result) ||
+          !is.character(result$trajectory_id) ||
+          anyNA(result$trajectory_id))
+    ) {
+      return(fail_all("result"))
+    }
+    result <- structure(
+      list(
+        findings = result,
+        unassessed = list(),
+        failures = character()
+      ),
+      class = "scans_scanner_batch_results"
+    )
+  }
+
+  if (
+    !inherits(result, "scans_scanner_batch_results") ||
+      !is.list(result) ||
+      !inherits(result$findings, "scans_scanner_findings") ||
+      !is.list(result$unassessed) ||
+      !is.character(result$failures)
+  ) {
+    return(fail_all("result"))
+  }
+
+  found_tbl <- result$findings
+  if (
+    nrow(found_tbl) > 0L &&
+      (!"trajectory_id" %in% names(found_tbl) ||
+        !is.character(found_tbl$trajectory_id) ||
+        anyNA(found_tbl$trajectory_id))
+  ) {
+    return(fail_all("result"))
+  }
+
+  cited_ids <- unique(c(
+    if (nrow(found_tbl) > 0L) found_tbl$trajectory_id else character(),
+    names(result$unassessed) %||% character(),
+    names(result$failures) %||% character()
+  ))
+  if (!all(cited_ids %in% eligible_ids)) {
+    return(fail_all("reference"))
+  }
+
+  row_groups <- if (nrow(found_tbl) > 0L) {
+    split(seq_len(nrow(found_tbl)), found_tbl$trajectory_id)
+  } else {
+    list()
+  }
+
+  for (i in eligible_idx) {
+    tid <- ids[[i]]
+    if (tid %in% names(result$failures)) {
+      kind <- result$failures[[tid]]
+      if (!kind %in% names(scanner_failure_reasons)) {
+        kind <- "result"
+      }
+      outcomes[[i]] <- scanner_failure_outcome(item, tid, kind, strict, call)
+      next
+    }
+    if (tid %in% names(result$unassessed)) {
+      u <- result$unassessed[[tid]]
+      if (
+        !inherits(u, "scans_scanner_unassessed") || !scanner_is_unassessed(u)
+      ) {
+        outcomes[[i]] <- scanner_failure_outcome(
+          item,
+          tid,
+          "result",
+          strict,
+          call
+        )
+      } else {
+        outcomes[[i]] <- list(
+          status = u$status,
+          reason = u$reason,
+          findings = NULL
+        )
+      }
+      next
+    }
+
+    rows <- row_groups[[tid]] %||% integer()
+    slice <- if (length(rows)) {
+      found_tbl[rows, , drop = FALSE]
+    } else {
+      scanner_findings()
+    }
+    checked <- tryCatch(
+      scanner_check_findings(slice, trajectories[[i]]),
+      error = function(cnd) NULL
+    )
+    if (is.null(checked)) {
+      outcomes[[i]] <- scanner_failure_outcome(
+        item,
+        tid,
+        "result",
+        strict,
+        call
+      )
+      next
+    }
+    if (is.character(checked)) {
+      outcomes[[i]] <- scanner_failure_outcome(
+        item,
+        tid,
+        checked,
+        strict,
+        call
+      )
+      next
+    }
+    outcomes[[i]] <- if (nrow(checked)) {
+      list(
+        status = "assessed_with_findings",
+        reason = "The custom scanner reported findings in the retained evidence.",
+        findings = checked
+      )
+    } else {
+      list(
+        status = "assessed_no_findings",
+        reason = "The custom scanner assessed the retained evidence and reported no findings.",
+        findings = checked
+      )
+    }
+  }
+  outcomes
+}
+
 # Runs each scanner on each trajectory. With `strict`, a failure is signalled;
 # otherwise it becomes that scanner's assessment for that trajectory.
 scanner_run <- function(x, scanners, scan_id, strict = FALSE, call = NULL) {
@@ -347,33 +851,66 @@ scanner_run <- function(x, scanners, scan_id, strict = FALSE, call = NULL) {
     trajectory_evaluations(x),
     ids
   )
+  trajectories <- lapply(seq_along(ids), function(i) {
+    loss_rows <- which(is.na(owners) | owners == ids[[i]])
+    scanner_make_trajectory(
+      ids[[i]],
+      info[i, , drop = FALSE],
+      turn_groups[[i]],
+      event_groups[[i]],
+      evaluation_groups[[i]],
+      losses[loss_rows, , drop = FALSE]
+    )
+  })
+  loss_row_index <- lapply(seq_along(ids), function(i) {
+    which(is.na(owners) | owners == ids[[i]])
+  })
+
+  eligibilities <- list()
+  fused_cache <- list()
+  is_batch <- vapply(scanners, scanner_is_batch, logical(1))
+  if (any(is_batch)) {
+    for (item in scanners[is_batch]) {
+      eligibilities[[item$name]] <- scanner_batch_eligibility(
+        item,
+        trajectories,
+        strict,
+        call
+      )
+    }
+    fused_cache <- quail_run_fused_scanners(
+      x,
+      scanners,
+      ids,
+      trajectories,
+      eligibilities
+    )
+  }
+
   findings <- list()
   assessments <- list()
   for (item in scanners) {
+    outcomes <- if (scanner_is_batch(item)) {
+      scanner_run_batch(
+        x,
+        item,
+        ids,
+        trajectories,
+        eligibilities[[item$name]],
+        fused_cache[[item$name]],
+        strict,
+        call
+      )
+    } else {
+      lapply(seq_along(ids), function(i) {
+        scanner_run_one(item, trajectories[[i]], strict, call)
+      })
+    }
+
+    is_model <- identical(scanner_origin(item), "model")
     counter <- 0L
     for (i in seq_along(ids)) {
-      loss_rows <- which(is.na(owners) | owners == ids[[i]])
-      trajectory <- list(
-        trajectory_id = ids[[i]],
-        info = info[i, , drop = FALSE],
-        turns = turn_groups[[i]][
-          order(turn_groups[[i]]$turn_index, method = "radix"),
-          ,
-          drop = FALSE
-        ],
-        events = event_groups[[i]][
-          order(
-            event_groups[[i]]$event_index,
-            event_groups[[i]]$event_id,
-            method = "radix"
-          ),
-          ,
-          drop = FALSE
-        ],
-        evaluations = evaluation_groups[[i]],
-        losses = losses[loss_rows, , drop = FALSE]
-      )
-      outcome <- scanner_run_one(item, trajectory, strict, call)
+      outcome <- outcomes[[i]]
       found <- outcome$findings
       finding_ids <- character()
       if (!is.null(found) && nrow(found)) {
@@ -401,7 +938,7 @@ scanner_run <- function(x, scanners, scan_id, strict = FALSE, call = NULL) {
         finding_ids <- found$finding_id
         findings[[length(findings) + 1L]] <- found
       }
-      scoped <- trajectory$losses
+      scoped <- trajectories[[i]]$losses
       assessments[[length(assessments) + 1L]] <- tibble::tibble(
         scan_id = scan_id,
         trajectory_id = ids[[i]],
@@ -415,11 +952,14 @@ scanner_run <- function(x, scanners, scan_id, strict = FALSE, call = NULL) {
         limitations = list(unique(c(
           "Assessment covers retained records only; complete capture is not established.",
           "A custom scanner decides its own applicability and evidence sufficiency.",
+          if (is_model) {
+            "This scan used a model-backed detector; outputs depend on model version, prompt, and settings."
+          },
           if (nrow(scoped)) {
             paste0(scoped$field, ": ", scoped$reason, " - ", scoped$detail)
           }
         ))),
-        loss_rows = list(loss_rows)
+        loss_rows = list(loss_row_index[[i]])
       )
     }
   }
@@ -439,24 +979,13 @@ scanner_run <- function(x, scanners, scan_id, strict = FALSE, call = NULL) {
 
 scanner_run_one <- function(item, trajectory, strict, call) {
   failed <- function(kind, parent = NULL) {
-    if (strict) {
-      name <- item$name
-      id <- trajectory$trajectory_id
-      scans_abort(
-        c(
-          "Custom scanner {.val {name}} failed on trajectory {.val {id}}.",
-          x = scanner_strict_reasons[[kind]],
-          i = "No findings were returned. {.fn assess_trajectory_scans} records the failure and keeps the other scanners' results."
-        ),
-        class = "scans_error_scanner_failure",
-        parent = parent,
-        call = call
-      )
-    }
-    list(
-      status = "execution_failure",
-      reason = scanner_failure_reasons[[kind]],
-      findings = NULL
+    scanner_failure_outcome(
+      item,
+      trajectory$trajectory_id,
+      kind,
+      strict,
+      call,
+      parent = parent
     )
   }
   result <- tryCatch(
@@ -531,7 +1060,11 @@ scanner_check_findings <- function(result, trajectory) {
     is.na(found$event_id) |
     found$turn_id == event_turns
   if (
-    !all(event_ok) || !all(turn_ok) || !owner_ok || !all(same_turn %in% TRUE)
+    !all(event_ok) ||
+      !all(turn_ok) ||
+      !all(owner_ok) ||
+      !all(same_turn %in% TRUE) ||
+      !scanner_spans_valid(found, events)
   ) {
     return("reference")
   }
@@ -541,6 +1074,36 @@ scanner_check_findings <- function(result, trajectory) {
   position[is.na(position)] <- 0L
   found <- found[order(position, method = "radix"), , drop = FALSE]
   found
+}
+
+scanner_spans_valid <- function(found, events) {
+  if (nrow(found) == 0L) {
+    return(TRUE)
+  }
+  for (i in seq_len(nrow(found))) {
+    val <- found$value[[i]]
+    if (!is.list(val) || is.null(val$char_span)) {
+      next
+    }
+    span <- val$char_span
+    ev_id <- found$event_id[[i]]
+    if (
+      is.na(ev_id) ||
+        !is.numeric(span) ||
+        length(span) != 2L ||
+        !all(is.finite(span)) ||
+        !all(span == floor(span)) ||
+        span[[1L]] < 1 ||
+        span[[1L]] > span[[2L]]
+    ) {
+      return(FALSE)
+    }
+    txt <- events$text[[match(ev_id, events$event_id)]]
+    if (is.na(txt) || span[[2L]] > nchar(txt)) {
+      return(FALSE)
+    }
+  }
+  TRUE
 }
 
 # `stop()` with a condition that is not an error unwinds the whole call

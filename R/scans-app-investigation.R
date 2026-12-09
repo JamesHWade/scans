@@ -103,7 +103,7 @@ scans_app_investigation_status_ui <- function(
           } else {
             ". Saved results remain visible; applying current scanners cannot rerun them. "
           },
-          "A custom scanner must be supplied again through scans_app(scanners = )."
+          "A custom or model-backed scanner must be supplied again through scans_app(scanners = )."
         )
       )
     },
@@ -389,6 +389,13 @@ scans_app_investigation_server <- function(
             investigation_custom_scans(previous)
           } else {
             names(state$custom_scanners)
+          },
+          model_scans = if (
+            !is.null(previous) && !state$rescan_investigation()
+          ) {
+            investigation_model_scans(previous)
+          } else {
+            scanner_model_names(state$custom_scanners)
           }
         ),
         error = function(cnd) {

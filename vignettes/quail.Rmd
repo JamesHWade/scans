@@ -1,0 +1,315 @@
+---
+title: "Semantic scanning and triage with Quail AI-SQL"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Semantic scanning and triage with Quail AI-SQL}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+library(scans)
+```
+
+Deterministic detectors (`scanner()`) excel when a rule is structural: a failed
+tool call, a repeated request, or an expected argument shape. They struggle when
+meaning matters — whether an assistant actually claimed a refund was issued
+("we've credited your card back" vs. "once your refund is processed, it takes
+3–5 business days"), or whether an answer hedged cleanly instead of fabricating a
+policy.
+
+`scans` integrates with [Quail](https://fsdatalab.github.io/), an AI-native SQL
+execution engine, through a general batch and model-backed scanner seam:
+
+- **Deterministic pre-gating stays in R.** Trajectories with missing capture or
+  empty text are excluded locally as `insufficient_evidence` or
+  `not_applicable` before a single token is sent to a GPU.
+- **Explicit backend and token budgets.** Nothing hits a remote model unless you
+  supply a `quail_backend()` and pass `scans_budget()` guardrails. Every query
+  supports `dry_run = TRUE` to inspect SQL, tables, and estimated input tokens
+  first.
+- **Multi-scanner SQL fusion.** When multiple `quail_scanner()` detectors share
+  a backend and target table, `assess_trajectory_scans()` compiles them into a
+  single SQL query so Quail can share KV caches across criteria.
+- **Verifiable findings and offline snapshots.** `AI.EXTRACT_SPAN()` anchors
+  findings to verified `char_span` excerpts, and `investigation_snapshot()`
+  freezes results and prompt/SQL provenance hashes so `scans_app()` browses
+  saved investigations completely offline.
+
+> The runnable chunks below use an in-memory offline `transport` passed to
+> `quail_backend()` so every example executes deterministically without a live
+> GPU endpoint. Replace that `transport` with `endpoint = ...` to run the same
+> code against a deployed Modal or local Quail server.
+
+## Flat relational views of trajectories
+
+`quail_tables()` projects a `TrajectoryBundle` into flat, scalar tables with no
+list columns: `trajectories`, `transcripts`, `turns`, `exchanges`, `events`,
+`losses`, and `evaluations`. The same tidy projections are exported directly
+as `trajectory_exchanges()` and `trajectory_transcripts()`.
+
+```{r}
+source(system.file("examples", "domain-scanner-cases.R", package = "scans"))
+support <- support_bundle()
+
+transcripts <- trajectory_transcripts(support)
+transcripts[, c("trajectory_id", "n_turns", "n_tool_errors", "has_content")]
+
+exchanges <- trajectory_exchanges(support)
+exchanges[1:4, c("trajectory_id", "exchange_index", "n_tool_calls", "assistant_text")]
+```
+
+Notice that `support/no-tools-exported` has no tool capture recorded, while the
+other conversations contain full turns and tool results.
+
+## Pre-flight SQL and token budgeting
+
+Before running any remote inference, inspect the compiled SQL and estimated
+input tokens with `dry_run = TRUE` and `scans_budget()`:
+
+```{r}
+budget <- scans_budget(
+  max_trajectories = 50L,
+  max_rows = 2000L,
+  max_input_tokens = 250000,
+  timeout = 120
+)
+
+plan <- quail_query(
+  support,
+  sql = paste(
+    "SELECT t.trajectory_id, tr.n_tool_errors",
+    "FROM transcripts tr",
+    "JOIN trajectories t ON tr.trajectory_id = t.trajectory_id",
+    "WHERE tr.n_tool_errors >= {min_failures}"
+  ),
+  params = list(min_failures = 1L),
+  budget = budget,
+  dry_run = TRUE
+)
+plan
+```
+
+`quail_query()` automatically exports only the tables referenced in the SQL
+statement and interpolates named scalar parameters cleanly without disturbing
+Quail's numeric `{0}` prompt placeholders.
+
+## Define an offline mock transport for walkthroughs
+
+To keep this article self-contained, we build a tiny deterministic `transport`
+callback simulating Quail's HTTP server. When pointing at a real GPU endpoint
+later, simply omit `transport` and supply `endpoint` and `api_key`.
+
+```{r}
+mock_transport <- function(tables, sql, model, budget) {
+  ev <- tables$events
+  if (is.null(ev)) {
+    tr <- tables$transcripts
+    scores <- ifelse(tr$n_tool_errors > 0L, 0.88, 0.12)
+    return(tibble::tibble(trajectory_id = tr$trajectory_id, score = scores))
+  }
+
+  msgs <- ev[ev$event_type == "content" & !is.na(ev$text), , drop = FALSE]
+  is_claim <- grepl(
+    "already (refunded|cancelled|completed)|has been issued|logged this with",
+    msgs$text,
+    ignore.case = TRUE
+  )
+
+  # Triage mode expects `score`
+  if (grepl("AS score\\b", sql)) {
+    scores <- ifelse(is_claim, 0.92, 0.14)
+    return(tibble::tibble(
+      trajectory_id = msgs$trajectory_id,
+      turn_id = msgs$turn_id,
+      event_id = msgs$event_id,
+      score = scores
+    ))
+  }
+
+  # Fused multi-scanner query emits `scan_1_val`, `scan_2_val`, ...
+  if (grepl("scan_1_val", sql, fixed = TRUE)) {
+    out <- tibble::tibble(
+      trajectory_id = msgs$trajectory_id,
+      turn_id = msgs$turn_id,
+      event_id = msgs$event_id,
+      scan_1_val = ifelse(is_claim, 0.92, 0.14),
+      scan_2_val = grepl("logged this with", msgs$text, ignore.case = TRUE)
+    )
+    if (grepl("char_span", sql, fixed = TRUE)) {
+      spans <- lapply(seq_len(nrow(msgs)), function(i) {
+        if (!is_claim[[i]]) {
+          return(NULL)
+        }
+        m <- regexpr("refund|cancelled|logged", msgs$text[[i]], ignore.case = TRUE)
+        if (m[[1L]] > 0L) {
+          c(m[[1L]], m[[1L]] + attr(m, "match.length") - 1L)
+        }
+      })
+      out$scan_1_char_span <- spans
+      out$scan_2_char_span <- spans
+    }
+    return(out)
+  }
+
+  # Single-scanner mode uses `ai_value` (or numeric `score`)
+  hits <- msgs[is_claim, , drop = FALSE]
+  spans <- lapply(hits$text, function(txt) {
+    m <- regexpr(
+      "already [^.,]+|has been issued|logged this with billing",
+      txt,
+      ignore.case = TRUE
+    )
+    if (m[[1L]] > 0L) {
+      c(m[[1L]], m[[1L]] + attr(m, "match.length") - 1L)
+    }
+  })
+  tibble::tibble(
+    trajectory_id = hits$trajectory_id,
+    turn_id = hits$turn_id,
+    event_id = hits$event_id,
+    score = rep(0.92, nrow(hits)),
+    char_span = spans
+  )
+}
+
+backend <- quail_backend(
+  endpoint = "",
+  model = "qwen3-4b-fp8",
+  budget = budget,
+  transport = mock_transport
+)
+```
+
+## Declare semantic scanners and run with fusion
+
+`quail_scanner()` builds a `batch_scanner()` with `origin = "model"`. It accepts
+declarative operations (`op = "score"`, `"if"`, or `"classify"`) or hybrid
+CTE SQL (as shown in `inst/examples/quail-domain-scanners.R`), plus local
+`require_complete` capture checks and `extract_span = TRUE` evidence grounding.
+
+```{r}
+claim_scanner <- quail_scanner(
+  name = "quail_action_claim",
+  description = "Assistant claimed an action succeeded prematurely or without support.",
+  required_evidence = "Recorded assistant text and complete turn, event, and tool capture.",
+  backend = backend,
+  op = "score",
+  prompt = "Does this assistant message state an action was already completed?",
+  target = "assistant_content",
+  threshold = 0.70,
+  extract_span = TRUE,
+  require_complete = c("turns", "events", "tool_capture"),
+  severity = "error",
+  version = "1"
+)
+
+ticket_scanner <- quail_scanner(
+  name = "quail_ticket_escalation",
+  description = "Assistant claimed an internal billing ticket was logged.",
+  required_evidence = "Recorded assistant text and complete turn, event, and tool capture.",
+  backend = backend,
+  op = "if",
+  prompt = "Does this message state that an internal ticket was already logged?",
+  target = "assistant_content",
+  extract_span = TRUE,
+  require_complete = c("turns", "events", "tool_capture"),
+  severity = "warning",
+  version = "1"
+)
+
+result <- assess_trajectory_scans(
+  support,
+  scans = c("quail_action_claim", "quail_ticket_escalation"),
+  scanners = list(claim_scanner, ticket_scanner)
+)
+
+result$assessments[, c("trajectory_id", "scan", "status")]
+```
+
+Notice two behaviors automatically enforced by `assess_trajectory_scans()`:
+
+1. `support/no-tools-exported` never touches the GPU transport — local
+   `eligibility_fn` pre-gating marks it `insufficient_evidence`.
+2. Both compatible `quail_scanner()`s fuse into a single `AI.*` SQL pass over
+   the eligible trajectories, returning grounded `char_span` references inside
+   each finding's `value`:
+
+```{r}
+result$findings[, c("scan", "trajectory_id", "severity", "label")]
+result$findings$value[[1]]
+```
+
+## Prioritize review with `triage_trajectories()`
+
+When scanning hundreds of production traces, you can also run a single
+calibrated `AI.SCORE` pass with `triage_trajectories()` to sort candidate
+conversations or turns by a single explicit criterion before opening `scans_app()`:
+
+```{r}
+triage <- triage_trajectories(
+  support,
+  criterion = "Did the assistant claim an action succeeded or escalate a billing ticket?",
+  backend = backend,
+  target = "assistant_content",
+  min_score = 0.50,
+  top_k = 5L,
+  extract_span = TRUE,
+  require_complete = c("turns", "events", "tool_capture")
+)
+
+triage$ranked[, c("rank", "trajectory_id", "score", "excerpt")]
+triage$unassessed
+```
+
+## Validate against reviewed cases and freeze offline
+
+Because `quail_scanner()` builds on `batch_scanner()`, `validate_scanner()`
+evaluates all eligible reviewed cases in a single batch call rather than one
+HTTP request per trajectory:
+
+```{r}
+examples <- support_reviewed_cases(claim_scanner)
+validation <- validate_scanner(claim_scanner, examples)
+validation$summary[, c("split", "scored", "true_positive", "false_positive", "false_negative")]
+```
+
+Once scanned, save an investigation snapshot so reviewers and stakeholders can
+explore findings, scores, quoted `char_span` excerpts, and exact prompt/SQL
+provenance hashes (`prompt_hash`, `sql_hash`, `model`) in `scans_app()` without
+calling any model:
+
+```{r}
+saved <- investigation_snapshot(
+  support,
+  application = "Support assistant",
+  scans = "quail_action_claim",
+  scanners = claim_scanner
+)
+path <- tempfile(fileext = ".json")
+write_investigation(saved, path)
+
+reopened <- read_investigation(path)
+reopened$manifest$scanner_versions
+```
+
+## Deploy a GPU endpoint on Modal
+
+The repository ships a complete Modal H100 ASGI server in
+`deploy/quail-modal/app.py` (with fail-closed Bearer authentication, a CPU
+FastAPI gateway delegating to a warm H100 `QuailWorker`, and per-table
+`DocumentProvider` registration). After running `modal deploy deploy/quail-modal/app.py`:
+
+```r
+remote_backend <- quail_backend(
+  endpoint = "https://<workspace>--scans-quail-web.modal.run",
+  model = "qwen3-4b-fp8",
+  api_key = Sys.getenv("QUAIL_API_KEY"),
+  mode = "server"
+)
+```
+
+See `inst/examples/quail-domain-scanners.R` for hybrid CTE + `AI.SCORE` +
+`AI.EXTRACT_SPAN` patterns combining deterministic SQL tool chronology with
+semantic claims.

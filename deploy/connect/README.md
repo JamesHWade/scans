@@ -90,3 +90,12 @@ URL, restart, and press **Reload traces**.
 
 Keep environment-specific deployment records out of the repo: `deploy/local/`
 is git-ignored for that purpose.
+
+## Optional Quail AI-SQL scanners
+
+To run model-backed semantic scanners alongside built-in detectors, deploy
+`deploy/quail-modal/app.py`, configure `QUAIL_ENDPOINT` and `QUAIL_API_KEY` as
+Connect Vars, and pass one or more `scans::quail_scanner()` objects via
+`scans::scans_app_connect(..., scanners = list(...))`. Results can also be
+frozen upstream with `investigation_snapshot()` and opened in `scans_app()` with
+zero live GPU calls at review time.

@@ -107,7 +107,8 @@ review_case <- function(
     x$analysis,
     previous = x,
     package_version = x$manifest$package_version,
-    custom_scans = investigation_custom_scans(x)
+    custom_scans = investigation_custom_scans(x),
+    model_scans = investigation_model_scans(x)
   )
   out <- list(
     format_version = 1L,

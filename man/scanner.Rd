@@ -2,6 +2,8 @@
 % Please edit documentation in R/scanner.R
 \name{scanner}
 \alias{scanner}
+\alias{batch_scanner}
+\alias{scanner_batch_results}
 \alias{scanner_findings}
 \alias{scanner_unassessed}
 \title{Define a custom deterministic scanner}
@@ -16,13 +18,32 @@ scanner(
   settings = list()
 )
 
+batch_scanner(
+  name,
+  fn,
+  description,
+  required_evidence,
+  eligibility_fn = NULL,
+  origin = c("custom", "model"),
+  version = "1",
+  severity = "warning",
+  settings = list()
+)
+
+scanner_batch_results(
+  findings = scanner_findings(),
+  unassessed = list(),
+  failures = character()
+)
+
 scanner_findings(
   event_id = NA_character_,
   label = character(),
   explanation = character(),
   turn_id = NA_character_,
   event_ids = NULL,
-  value = NULL
+  value = NULL,
+  trajectory_id = NULL
 )
 
 scanner_unassessed(status, reason)
@@ -32,8 +53,9 @@ scanner_unassessed(status, reason)
 starting with a letter. It must not be the name of a built-in scan in
 \code{\link[=scan_registry]{scan_registry()}}.}
 
-\item{fn}{A function of \code{trajectory} and \code{settings}. It must be
-deterministic and must not call a model or tool.}
+\item{fn}{For \code{scanner()}, a function of \code{trajectory} and \code{settings}. It must
+be deterministic and must not call a model or tool. For \code{batch_scanner()},
+a function of \code{bundle} and \code{settings}.}
 
 \item{description}{One sentence describing what a finding means.}
 
@@ -49,6 +71,24 @@ its meaning changes; it is recorded with every finding and assessment.}
 assessment, such as tool names or phrases the application owner chose.
 It must hold only data a saved investigation can store: no functions,
 environments, or objects of other classes.}
+
+\item{eligibility_fn}{Optional per-trajectory gating function
+\code{eligibility_fn(trajectory, settings)} run locally before \code{fn} on a
+\code{\link[=batch_scanner]{batch_scanner()}}. Returning \code{\link[=scanner_unassessed]{scanner_unassessed()}} excludes that
+trajectory from the batch; returning \code{TRUE} or \code{NULL} marks it eligible.}
+
+\item{origin}{Scanner origin for saved investigations: \code{"custom"} or
+\code{"model"}.}
+
+\item{findings}{A \code{\link[=scanner_findings]{scanner_findings()}} tibble with a \code{trajectory_id} column
+when rows are present.}
+
+\item{unassessed}{Optional named list (by \code{trajectory_id}) of
+\code{\link[=scanner_unassessed]{scanner_unassessed()}} results returned by a batch scanner.}
+
+\item{failures}{Optional named character vector (by \code{trajectory_id}) of
+failure kinds (\code{"error"}, \code{"result"}, or \code{"reference"}) returned by a
+batch scanner.}
 
 \item{event_id, turn_id}{Primary evidence identities for each finding, from
 the scanned trajectory. \code{NA} means the finding has none. A finding with
@@ -66,6 +106,10 @@ each finding. The primary event is always included.}
 \item{value}{Optional list of scan-specific structured details, one per
 finding. Like \code{settings}, it must hold only data a saved investigation
 can store; otherwise the result is an execution failure.}
+
+\item{trajectory_id}{Optional trajectory identifiers for each finding, used by
+\code{\link[=batch_scanner]{batch_scanner()}}. When supplied, \code{trajectory_id} is included as a column
+on the returned findings tibble.}
 
 \item{status}{\code{"insufficient_evidence"} or \code{"not_applicable"}.}
 
@@ -125,6 +169,12 @@ scanner in bundle trajectory order, then by the primary event, then in the
 order returned. They do not change when other scanners are added, removed,
 or deselected, and built-in identifiers never change because a custom
 scanner ran.
+
+A batch scanner works like \code{scanner()}, except \code{fn(bundle, settings)} is
+called once over the subset \link{TrajectoryBundle} of eligible trajectories and
+must return \code{\link[=scanner_batch_results]{scanner_batch_results()}} or a \code{\link[=scanner_findings]{scanner_findings()}} table with
+a \code{trajectory_id} column. Use \code{\link[=batch_scanner]{batch_scanner()}} for engines such as Quail
+that co-plan inference across many trajectories at once.
 }
 \examples{
 no_apology <- scanner(

@@ -124,7 +124,8 @@ investigation_snapshot <- function(
     view,
     analysis,
     previous,
-    custom_scans = names(scanners)
+    custom_scans = names(scanners),
+    model_scans = scanner_model_names(scanners)
   )
 }
 
@@ -151,7 +152,8 @@ investigation_build <- function(
   analysis,
   previous = NULL,
   package_version = as.character(utils::packageVersion("scans")),
-  custom_scans = setdiff(analysis$assessments$scan, scan_registry()$scan)
+  custom_scans = setdiff(analysis$assessments$scan, scan_registry()$scan),
+  model_scans = character()
 ) {
   investigation_check_dependencies()
   if (
@@ -230,9 +232,10 @@ investigation_build <- function(
     }
   }
   versions <- unique(analysis$assessments[c("scan", "scan_version")])
-  versions$origin <- c("builtin", "custom")[
-    (versions$scan %in% custom_scans) + 1L
-  ]
+  origins <- rep("builtin", nrow(versions))
+  origins[versions$scan %in% custom_scans] <- "custom"
+  origins[versions$scan %in% model_scans] <- "model"
+  versions$origin <- origins
   manifest <- list(
     format_version = 1L,
     created_at = as.POSIXct(Sys.time(), tz = "UTC"),
@@ -657,7 +660,7 @@ investigation_valid_versions <- function(versions, expected) {
     identical(names(versions), c("scan", "scan_version", "origin")) &&
     identical(versions[c("scan", "scan_version")], expected) &&
     is.character(versions$origin) &&
-    all(versions$origin %in% c("builtin", "custom"))
+    all(versions$origin %in% c("builtin", "custom", "model"))
 }
 
 # Built-in scan names when origins started being saved. Every file without
@@ -680,7 +683,7 @@ investigation_legacy_builtin_scans <- c(
   "run_intervention"
 )
 
-# "builtin" or "custom" for each saved scan, named by scan.
+# "builtin", "custom", or "model" for each saved scan, named by scan.
 investigation_scan_origins <- function(x) {
   scans <- x$settings$scans
   versions <- x$manifest$scanner_versions
@@ -693,18 +696,23 @@ investigation_scan_origins <- function(x) {
   stats::setNames(origin, scans)
 }
 
+investigation_model_scans <- function(x) {
+  origin <- investigation_scan_origins(x)
+  names(origin)[origin == "model"]
+}
+
 investigation_custom_scans <- function(x) {
   origin <- investigation_scan_origins(x)
-  names(origin)[origin == "custom"]
+  names(origin)[origin %in% c("custom", "model")]
 }
 
 # Saved scans this session can rerun under the same identity: built-ins that
-# are still installed and custom scanners supplied again by name. A saved
-# custom scan never reruns as a built-in that later took its name.
+# are still installed and custom/model scanners supplied again by name. A saved
+# non-builtin scan never reruns as a built-in that later took its name.
 investigation_rerunnable_scans <- function(x, custom = character()) {
   origin <- investigation_scan_origins(x)
   rerun <- ifelse(
-    origin == "custom",
+    origin %in% c("custom", "model"),
     names(origin) %in% custom,
     names(origin) %in% scan_registry()$scan
   )

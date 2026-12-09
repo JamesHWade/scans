@@ -362,7 +362,8 @@ scans_app_ask_server <- function(
       state$scan_config(),
       list(),
       current[c("summaries", "findings", "assessments", "measures")],
-      previous = entry$investigation
+      previous = entry$investigation,
+      model_scans = scanner_model_names(state$custom_scanners)
     )
   })
   chat_scope <- shiny::reactive({

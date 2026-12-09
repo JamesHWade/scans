@@ -258,6 +258,20 @@ limits. Saved investigations retain their saved findings and settings. The tools
 cannot replay agent actions, execute arbitrary code, fetch sources, or write
 reviews. See [the tool reference](https://jameshwade.github.io/scans/reference/scans_tools.html).
 
+## Semantic scanning and triage with Quail AI-SQL
+
+When structural or regex rules miss paraphrases, you can optionally connect a
+[Quail](https://fsdatalab.github.io/) AI-SQL backend using `quail_backend()`,
+inspect estimated token budgets first with `dry_run = TRUE`, declare semantic
+detectors with `quail_scanner()`, and rank trajectories for review with
+`triage_trajectories()`. Capture-loss gating runs locally in R before any remote
+execution, compatible scanners fuse into one SQL query, and saved
+investigations store `origin = "model"` provenance (`model`, `prompt_hash`,
+`sql_hash`) plus verified `char_span` excerpts so `scans_app()` stays zero-model
+and offline at review time. See
+[Semantic scanning and triage with Quail AI-SQL](https://jameshwade.github.io/scans/articles/quail.html)
+and `deploy/quail-modal/`.
+
 ## Scope
 
 scans is post-run and read-only. It does not execute an agent, replay tools,

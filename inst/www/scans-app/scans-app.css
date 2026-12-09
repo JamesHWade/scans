@@ -1694,6 +1694,8 @@
 .scans-app-findings-summary p { font-size: .88rem; color: var(--scans-app-muted); }
 .scans-app-finding { border: 0; border-bottom: 1px solid var(--scans-app-line); border-radius: 0; padding: .9rem 0; background: transparent; }
 .scans-app-finding-header { flex-direction: row-reverse; justify-content: space-between; }
+.scans-app-finding-badges { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.scans-app-evidence-span { margin: .45rem 0; padding: .4rem .7rem; border-left: 3px solid var(--scans-app-primary); background: var(--scans-app-primary-soft); border-radius: 0 .25rem .25rem 0; font-size: .82rem; font-style: italic; color: var(--scans-app-ink); overflow-wrap: anywhere; }
 .scans-app-finding p { font-size: .85rem; }
 .scans-app-evidence-links a { font-size: .82rem; overflow-wrap: anywhere; }
 .scans-app-ask { display: flex; flex-direction: column; height: 100%; min-height: 380px; padding-top: .75rem; gap: .45rem; }

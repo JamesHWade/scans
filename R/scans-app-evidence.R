@@ -80,6 +80,16 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
   htmltools::tagList(lapply(rows, function(row) {
     finding <- data$findings[row, , drop = FALSE]
     label <- scans_app_first_string(finding$label[[1L]], finding$scan[[1L]])
+    val <- finding$value[[1L]]
+    score_badge <- if (
+      is.list(val) &&
+        is.numeric(val$score) &&
+        length(val$score) == 1L &&
+        is.finite(val$score)
+    ) {
+      scans_app_badge(sprintf("Score %.2f", val$score), "quiet")
+    }
+    span_excerpt <- scans_app_finding_span_ui(finding, val, data$events)
     evidence <- finding$event_ids[[1L]]
     if (
       length(evidence) == 0L && scans_app_has_string(finding$event_id[[1L]])
@@ -87,6 +97,19 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
       evidence <- finding$event_id[[1L]]
     }
     links <- scans_app_event_links(evidence, data$events)
+    severity_badge <- scans_app_badge(
+      scans_app_title_case(finding$severity[[1L]]),
+      finding$severity[[1L]]
+    )
+    badges <- if (is.null(score_badge)) {
+      severity_badge
+    } else {
+      htmltools::tags$span(
+        class = "scans-app-finding-badges",
+        severity_badge,
+        score_badge
+      )
+    }
     htmltools::tags$article(
       id = paste0("scans-app-finding-", row),
       class = paste0(
@@ -95,15 +118,13 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
       ),
       htmltools::div(
         class = "scans-app-finding-header",
-        scans_app_badge(
-          scans_app_title_case(finding$severity[[1L]]),
-          finding$severity[[1L]]
-        ),
+        badges,
         htmltools::tags$strong(label)
       ),
       if (scans_app_has_string(finding$explanation[[1L]])) {
         htmltools::tags$p(finding$explanation[[1L]])
       },
+      span_excerpt,
       if (length(links) > 0L) {
         htmltools::div(
           class = "scans-app-evidence-links",
@@ -125,6 +146,40 @@ scans_app_findings_ui <- function(data, rows, chat = FALSE) {
       }
     )
   }))
+}
+
+scans_app_finding_span_ui <- function(finding, value, events) {
+  if (!is.list(value) || is.null(value$char_span)) {
+    return(NULL)
+  }
+  span <- value$char_span
+  ev_id <- finding$event_id[[1L]]
+  if (
+    !scans_app_has_string(ev_id) ||
+      !is.numeric(span) ||
+      length(span) != 2L ||
+      !all(is.finite(span)) ||
+      !all(span == floor(span))
+  ) {
+    return(NULL)
+  }
+  row <- match(ev_id, events$event_id)
+  if (is.na(row)) {
+    return(NULL)
+  }
+  txt <- events$text[[row]]
+  if (
+    !scans_app_has_string(txt) ||
+      span[[1L]] < 1 ||
+      span[[1L]] > span[[2L]] ||
+      span[[2L]] > nchar(txt)
+  ) {
+    return(NULL)
+  }
+  htmltools::tags$blockquote(
+    class = "scans-app-evidence-span",
+    substr(txt, as.integer(span[[1L]]), as.integer(span[[2L]]))
+  )
 }
 
 scans_app_event_links <- function(ids, events) {
