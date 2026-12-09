@@ -552,6 +552,33 @@ scans_app_ws_norm_match <- function(haystack, needle, expected_start_fn) {
   c(orig_idx[[n_start]], orig_idx[[n_end]])
 }
 
+scans_app_best_candidate_match <- function(
+  candidates,
+  matcher,
+  expected_start_fn
+) {
+  hits <- list()
+  for (cand in candidates) {
+    hit <- matcher(cand)
+    if (!is.null(hit)) {
+      hits[[length(hits) + 1L]] <- hit
+    }
+  }
+  if (!length(hits)) {
+    return(NULL)
+  }
+  if (length(hits) == 1L) {
+    return(hits[[1L]])
+  }
+  expected <- expected_start_fn()
+  dists <- vapply(
+    hits,
+    function(hit) abs(hit[[1L]] - expected),
+    numeric(1)
+  )
+  hits[[which.min(dists)]]
+}
+
 scans_app_locate_rendered_span <- function(
   rendered_text,
   raw_excerpt,
@@ -568,29 +595,32 @@ scans_app_locate_rendered_span <- function(
     }
     cache$expected_start
   }
-  hit <- scans_app_pick_literal_match(
-    rendered_text,
+  rendered_excerpt <- scans_app_render_plain_text(raw_excerpt)
+  literal_candidates <- unique(c(
     raw_excerpt,
+    rendered_excerpt,
+    trimws(rendered_excerpt)
+  ))
+  literal_candidates <- literal_candidates[nzchar(literal_candidates)]
+  hit <- scans_app_best_candidate_match(
+    literal_candidates,
+    function(cand) {
+      scans_app_pick_literal_match(rendered_text, cand, expected_start_fn)
+    },
     expected_start_fn
   )
   if (!is.null(hit)) {
     return(hit)
   }
-  rendered_excerpt <- scans_app_render_plain_text(raw_excerpt)
-  candidates <- unique(c(rendered_excerpt, trimws(rendered_excerpt)))
-  for (cand in candidates) {
-    hit <- scans_app_pick_literal_match(rendered_text, cand, expected_start_fn)
-    if (!is.null(hit)) {
-      return(hit)
-    }
-  }
-  for (cand in unique(c(rendered_excerpt, raw_excerpt))) {
-    hit <- scans_app_ws_norm_match(rendered_text, cand, expected_start_fn)
-    if (!is.null(hit)) {
-      return(hit)
-    }
-  }
-  NULL
+  ws_candidates <- unique(c(rendered_excerpt, raw_excerpt))
+  ws_candidates <- ws_candidates[nzchar(ws_candidates)]
+  scans_app_best_candidate_match(
+    ws_candidates,
+    function(cand) {
+      scans_app_ws_norm_match(rendered_text, cand, expected_start_fn)
+    },
+    expected_start_fn
+  )
 }
 
 scans_app_inject_html_spans <- function(sanitized_html, raw_text, spans) {

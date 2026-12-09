@@ -743,3 +743,62 @@ test_that("triage-row click routing prioritizes trajectory inspection over evide
     fixed = TRUE
   )
 })
+
+test_that("markdown span disambiguation prefers rendered match over later code syntax", {
+  text_bold_first <- "**foo** and `**foo**`"
+  html_bold <- as.character(scans_app_markdown(
+    text_bold_first,
+    spans = list(list(
+      start = 1L,
+      end = 7L,
+      finding_id = "ev-bold",
+      scan = "tone",
+      severity = "warn"
+    ))
+  ))
+  expect_match(
+    html_bold,
+    "<strong>.*<mark[^>]*data-scans-finding=\"ev-bold\"[^>]*>foo</mark>.*</strong>",
+    perl = TRUE
+  )
+  expect_match(html_bold, "<code>\\*\\*foo\\*\\*</code>", perl = TRUE)
+
+  html_code_second <- as.character(scans_app_markdown(
+    text_bold_first,
+    spans = list(list(
+      start = 14L,
+      end = 20L,
+      finding_id = "ev-code",
+      scan = "tone",
+      severity = "warn"
+    ))
+  ))
+  expect_match(
+    html_code_second,
+    "<code><mark[^>]*data-scans-finding=\"ev-code\"[^>]*>\\*\\*foo\\*\\*</mark></code>",
+    perl = TRUE
+  )
+  expect_match(html_code_second, "<strong>foo</strong>", fixed = TRUE)
+
+  text_code_first <- "`**foo**` and **foo**"
+  html_bold_second <- as.character(scans_app_markdown(
+    text_code_first,
+    spans = list(list(
+      start = 15L,
+      end = 21L,
+      finding_id = "ev-bold-2",
+      scan = "tone",
+      severity = "warn"
+    ))
+  ))
+  expect_match(
+    html_bold_second,
+    "<code>\\*\\*foo\\*\\*</code>",
+    perl = TRUE
+  )
+  expect_match(
+    html_bold_second,
+    "<strong>.*<mark[^>]*data-scans-finding=\"ev-bold-2\"[^>]*>foo</mark>.*</strong>",
+    perl = TRUE
+  )
+})

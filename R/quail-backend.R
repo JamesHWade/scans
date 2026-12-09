@@ -365,7 +365,15 @@ quail_execute <- function(
         call = call
       )
     }
-    Sys.sleep(min(backend$poll_interval, remaining))
+    if (remaining <= backend$poll_interval) {
+      Sys.sleep(remaining)
+      scans_abort(
+        "Timed out after {timeout}s waiting for Quail run {.val {run_id}}.",
+        class = "scans_error_quail_timeout",
+        call = call
+      )
+    }
+    Sys.sleep(backend$poll_interval)
   }
 }
 
