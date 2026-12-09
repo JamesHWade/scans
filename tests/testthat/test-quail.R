@@ -1268,3 +1268,84 @@ test_that("fused quail scanners fail instead of ignoring unknown trajectory_ids"
   expect_true(all(eligible_rows$status == "execution_failure"))
   expect_identical(nrow(res$findings), 0L)
 })
+
+test_that("quail_scanner and triage_trajectories treat thinking-only and system-only content as insufficient_evidence", {
+  skip_if_not_installed("digest")
+
+  bundle <- TrajectoryBundle(
+    trajectories = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      source_type = "manual",
+      status = "completed"
+    ),
+    turns = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      turn_id = c("t-think", "t-sys"),
+      turn_index = c(1L, 1L),
+      role = c("assistant", "system")
+    ),
+    events = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      event_id = c("e-think", "e-sys"),
+      event_index = c(1L, 1L),
+      turn_id = c("t-think", "t-sys"),
+      event_type = c("content", "content"),
+      content_type = c("thinking", "text"),
+      text = c("Internal reasoning only.", "System prompt only.")
+    )
+  )
+
+  state <- new.env(parent = emptyenv())
+  state$calls <- 0L
+  backend <- quail_backend(
+    model = "qwen3-4b-fp8",
+    transport = function(tables, sql, model, budget) {
+      state$calls <- state$calls + 1L
+      tibble::tibble(
+        trajectory_id = character(),
+        ai_value = logical(),
+        score = numeric()
+      )
+    }
+  )
+
+  sc <- quail_scanner(
+    name = "visible_content_gate",
+    description = "Checks visible content.",
+    required_evidence = "Visible content.",
+    backend = backend,
+    op = "if",
+    prompt = "Issue?",
+    target = "transcript",
+    require_content = TRUE
+  )
+
+  res <- assess_trajectory_scans(
+    bundle,
+    scans = "visible_content_gate",
+    scanners = sc
+  )
+  expect_identical(state$calls, 0L)
+  expect_identical(
+    res$assessments$status,
+    c("insufficient_evidence", "insufficient_evidence")
+  )
+
+  triaged <- triage_trajectories(
+    bundle,
+    criterion = "Issue?",
+    backend = backend,
+    target = "transcript",
+    require_content = TRUE
+  )
+  expect_identical(state$calls, 0L)
+  expect_identical(nrow(triaged$ranked), 0L)
+  expect_identical(
+    triaged$unassessed$trajectory_id,
+    c("thinking-only", "system-only")
+  )
+  expect_identical(
+    triaged$unassessed$status,
+    c("insufficient_evidence", "insufficient_evidence")
+  )
+})

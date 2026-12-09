@@ -219,3 +219,41 @@ test_that("views serialize structured tool_call and tool_result values when text
   expect_match(ex$exchange_text[[1L]], '"order_id":42', fixed = TRUE)
   expect_match(ex$exchange_text[[1L]], '"code":500', fixed = TRUE)
 })
+
+test_that("trajectory_transcripts has_content ignores thinking and excluded system turns", {
+  bundle <- TrajectoryBundle(
+    trajectories = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      source_type = "manual",
+      status = "completed"
+    ),
+    turns = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      turn_id = c("t-think", "t-sys"),
+      turn_index = c(1L, 1L),
+      role = c("assistant", "system")
+    ),
+    events = tibble::tibble(
+      trajectory_id = c("thinking-only", "system-only"),
+      event_id = c("e-think", "e-sys"),
+      event_index = c(1L, 1L),
+      turn_id = c("t-think", "t-sys"),
+      event_type = c("content", "content"),
+      content_type = c("thinking", "text"),
+      text = c("Internal reasoning only.", "System instructions only.")
+    )
+  )
+
+  tr_default <- trajectory_transcripts(bundle)
+  expect_identical(tr_default$has_content, c(FALSE, FALSE))
+  expect_identical(tr_default$transcript, c("", ""))
+
+  tr_with_sys <- trajectory_transcripts(bundle, include_system = TRUE)
+  expect_identical(tr_with_sys$has_content, c(FALSE, TRUE))
+  expect_identical(tr_with_sys$transcript[[1L]], "")
+  expect_match(
+    tr_with_sys$transcript[[2L]],
+    "System instructions only.",
+    fixed = TRUE
+  )
+})

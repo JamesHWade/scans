@@ -492,9 +492,10 @@ quail_build_eligibility_fn <- function(
       }
     }
     if (isTRUE(require_content)) {
-      ev <- trajectory$events
-      has_text <- any(
-        ev$event_type %in% "content" & !is.na(ev$text) & nzchar(trimws(ev$text))
+      has_text <- views_has_visible_content(
+        trajectory$turns,
+        trajectory$events,
+        include_system = FALSE
       )
       if (!has_text) {
         return(scanner_unassessed(
@@ -518,7 +519,7 @@ quail_target_sql_spec <- function(target, where = NULL) {
       from = "FROM transcripts src",
       id_select = "src.trajectory_id",
       text_expr = "src.transcript",
-      where = "src.has_content"
+      where = "src.has_content AND TRIM(COALESCE(src.transcript, '')) <> ''"
     ),
     exchange = list(
       tables = "exchanges",

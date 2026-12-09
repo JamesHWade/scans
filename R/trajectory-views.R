@@ -266,11 +266,10 @@ trajectory_transcripts <- function(
           (!is.na(e_df$error) & nzchar(trimws(e_df$error))))
     )
     n_losses[[i]] <- sum(is.na(loss_owners) | loss_owners == tid)
-    has_content[[i]] <- any(
-      e_df$event_type %in%
-        "content" &
-        !is.na(e_df$text) &
-        nzchar(trimws(e_df$text))
+    has_content[[i]] <- views_has_visible_content(
+      t_df,
+      e_df,
+      include_system = include_system
     )
 
     rendered <- views_render_turns_xml(
@@ -383,6 +382,30 @@ views_trajectory_capture_loss <- function(ids, losses, loss_owners) {
   }
   flagged_ids <- unique(loss_owners[is_cap])
   ids %in% flagged_ids
+}
+
+views_has_visible_content <- function(turns, events, include_system = FALSE) {
+  if (nrow(events) == 0L) {
+    return(FALSE)
+  }
+  in_scope <- if (isTRUE(include_system)) {
+    rep(TRUE, nrow(events))
+  } else {
+    valid_turn_ids <- if (nrow(turns) > 0L) {
+      turns$turn_id[!(turns$role %in% "system")]
+    } else {
+      character()
+    }
+    (events$turn_id %in% valid_turn_ids) | is.na(events$turn_id)
+  }
+  is_thinking <- events$content_type %in% "thinking"
+  any(
+    in_scope &
+      !is_thinking &
+      events$event_type %in% "content" &
+      !is.na(events$text) &
+      nzchar(trimws(events$text))
+  )
 }
 
 views_truncate_text <- function(text, max_chars) {
