@@ -50,7 +50,7 @@ Suggests:
     xml2
 Remotes:
     posit-dev/commons/pkg-r,
-    posit-dev/shinychat/pkg-r@826c799994c32611629236bbc73516dbc14ff2ab,
+    posit-dev/shinychat/pkg-r@78234a2e1cd61d4f5892609c8bcfb9c735fc8482,
     JamesHWade/deputy,
     JamesHWade/dsprrr,
     JamesHWade/graft,
