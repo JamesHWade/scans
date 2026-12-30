@@ -128,7 +128,7 @@ can stop a run with a limit's or failure's own word. The trajectory
 `status` then follows the Deputy adapter's mapping from `class`, or from
 the stop reason when `class` is `NA`.
 
-Deputy exports nine event types as span events, each with only
+Deputy exports ten event types as span events, each with only
 identifiers and decisions. They become events named as the Deputy
 adapter names the same events, timestamped from the span event:
 
@@ -142,6 +142,7 @@ adapter names the same events, timestamped from the span event:
 | `deputy.hook` | `deputy:hook` | `hook`, `decision` |
 | `deputy.file_checkpoint` | `deputy:file_checkpoint` | `checkpoint_id` |
 | `deputy.delegation` | `deputy:delegation` | `delegation_id` |
+| `deputy.provider_tool_call` | `deputy:provider_tool_call` | `name` from `tool_name` (`web_search` or `web_fetch`); no query or URL |
 | `deputy.warning` | `deputy:warning` | `code`; no message |
 | `deputy.stop` | `deputy:stop` |  |
 

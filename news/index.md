@@ -2,6 +2,14 @@
 
 ## scans 0.0.0.9000
 
+- The deputy and dsprrr adapters now require deputy 0.0.0.9009 and
+  dsprrr 0.1.0.
+  [`as_trajectory_otel()`](https://jameshwade.github.io/scans/reference/as_trajectory_otel.md)
+  no longer records Deputy’s new `time_limit` and `wrap_up_requested`
+  stop reasons as a `RunEndingStopped` ending; like other limit reasons,
+  they leave `ending$class` as `NA`. It also keeps the tool name of
+  Deputy’s new `provider_tool_call` events.
+
 - New
   [`trajectory_exchanges()`](https://jameshwade.github.io/scans/reference/trajectory_views.md)
   and
@@ -350,15 +358,14 @@
   ([\#69](https://github.com/JamesHWade/scans/issues/69)).
 
 - [`as_trajectory_deputy()`](https://jameshwade.github.io/scans/reference/as_trajectory_deputy.md)
-  now requires deputy 0.0.0.9007. It keeps each run’s ending in
-  `metadata$ending` (class, reason, by, limit details, wrap-up, phase,
-  finish reason, cut-off) and sets status from it; a cut-off answer
-  stays `"completed"` with `ending$cut_off = TRUE`. Current lifecycle
-  events (request, compaction, fallback, approval, trusted result,
-  structured attempt, run error) are projected with failed statuses and
-  error messages, and Deputy usage, limits, endings, and conditions are
-  kept as plain data instead of recorded as losses. Support for earlier
-  R6 results is removed
+  keeps each run’s ending in `metadata$ending` (class, reason, by, limit
+  details, wrap-up, phase, finish reason, cut-off) and sets status from
+  it; a cut-off answer stays `"completed"` with `ending$cut_off = TRUE`.
+  Current lifecycle events (request, compaction, fallback, approval,
+  trusted result, structured attempt, run error) are projected with
+  failed statuses and error messages, and Deputy usage, limits, endings,
+  and conditions are kept as plain data instead of recorded as losses.
+  Support for earlier R6 results is removed
   ([\#65](https://github.com/JamesHWade/scans/issues/65)).
 
 - Deputy’s `file_checkpoint_error`, `delegation_error`, `batch_error`,
@@ -416,10 +423,10 @@
   [\#64](https://github.com/JamesHWade/scans/issues/64)).
 
 - The minimum ellmer version is now consistently 0.5.0 across adapter
-  checks and examples, and the deputy and commons adapters require
-  deputy 0.0.0.9007 and commons 0.2.0. One-off UX review screenshots and
-  notes were removed from the repository, and the ellmerverse
-  integration audit was refreshed for those versions
+  checks and examples, and the commons adapter requires commons 0.2.0.
+  One-off UX review screenshots and notes were removed from the
+  repository, and the ellmerverse integration audit was refreshed for
+  those versions
   ([\#73](https://github.com/JamesHWade/scans/issues/73)).
 
 - [`as_trajectory_tempest()`](https://jameshwade.github.io/scans/reference/as_trajectory_tempest.md)

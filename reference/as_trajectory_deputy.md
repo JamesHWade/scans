@@ -214,7 +214,7 @@ delegation's `AgentUsage` fields), and `stop_reason`, adds
 
 ``` r
 if (
-  rlang::is_installed("deputy", version = "0.0.0.9007") &&
+  rlang::is_installed("deputy", version = "0.0.0.9009") &&
     rlang::is_installed("ellmer", version = "0.5.0")
 ) {
   result <- deputy::AgentResult(
