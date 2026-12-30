@@ -126,7 +126,9 @@ otel_deputy_limit_reasons <- c(
   "total_token_limit",
   "cost_limit",
   "cost_unavailable",
-  "tool_loop"
+  "time_limit",
+  "tool_loop",
+  "wrap_up_requested"
 )
 otel_deputy_failure_reasons <- c(
   "error",
@@ -259,11 +261,12 @@ otel_deputy_tables <- function(runs, trajectory_id, offset, unassigned = 0L) {
   )
 }
 
-# Deputy exports nine of its event types as `deputy.<type>` span events, with
+# Deputy exports ten of its event types as `deputy.<type>` span events, with
 # only identifiers and decisions as attributes. Each becomes a `deputy:<type>`
-# event as `as_trajectory_deputy()` names it; `tool_call_id` is the call ID,
-# the other attributes stay in `metadata`, and the status follows the same
-# rule (a denied permission or an invalid structured attempt failed).
+# event as `as_trajectory_deputy()` names it; `tool_name` is the name,
+# `tool_call_id` is the call ID, the other attributes stay in `metadata`, and
+# the status follows the same rule (a denied permission or an invalid
+# structured attempt failed).
 otel_deputy_events <- function(runs, trajectory_id, offset) {
   events <- unlist(
     lapply(runs, function(run) {
@@ -292,13 +295,14 @@ otel_deputy_events <- function(runs, trajectory_id, offset) {
     }
     type <- sub("^deputy[.]", "", event$name)
     safe <- trajectory_sanitize_metadata(
-      attributes[setdiff(names(attributes), "tool_call_id")],
+      attributes[setdiff(names(attributes), c("tool_name", "tool_call_id"))],
       paste0("events[[", position, "]]$metadata"),
       trajectory_ids(trajectory_id, event_id = event_id)
     )
     losses <- c(losses, safe$losses)
     row <- otel_event_row(trajectory_id, NA_character_, event_id, index, NA)
     row$event_type <- paste0("deputy:", deputy_event_type(type, position))
+    row$name <- deputy_canonical_string(attributes$tool_name)
     row$call_id <- deputy_canonical_string(attributes$tool_call_id)
     row$timestamp <- otel_nanos(event$time) / 1e9
     row$status <- deputy_event_status(c(list(type = type), attributes))

@@ -219,10 +219,12 @@ test_that("an ending's class is set only when the span determines it", {
   expect_identical(stopped$ending$by, NA_character_)
   expect_identical(stopped$status, "interrupted")
   # A caller may stop a run with a limit's or failure's own word.
-  limit <- ending("request_limit")
-  expect_identical(limit$ending$class, NA_character_)
-  expect_identical(limit$ending$reason, "request_limit")
-  expect_identical(limit$status, "interrupted")
+  for (reason in c("request_limit", "time_limit", "wrap_up_requested")) {
+    limit <- ending(reason)
+    expect_identical(limit$ending$class, NA_character_)
+    expect_identical(limit$ending$reason, reason)
+    expect_identical(limit$status, "interrupted")
+  }
   failed <- ending("provider_error")
   expect_identical(failed$ending$class, NA_character_)
   expect_identical(failed$status, "failed")
@@ -258,6 +260,24 @@ test_that("event statuses follow the Deputy adapter", {
   )
   expect_identical(events$status, c("failed", "completed", "completed"))
   expect_identical(events$metadata[[1L]], list(attempt = 1L, valid = FALSE))
+})
+
+test_that("provider tool calls keep the tool name", {
+  skip_if_not_installed("jsonlite")
+  spans <- deputy_run_spans(
+    "run-1",
+    list("deputy.stop_reason" = "complete"),
+    events = list(list(
+      name = "deputy.provider_tool_call",
+      time = "2000000000",
+      attributes = list(run_id = "run-1", tool_name = "web_search")
+    ))
+  )
+  events <- deputy_events(as_trajectory_otel(spans), "otel/conv-1")
+
+  expect_identical(events$event_type, "deputy:provider_tool_call")
+  expect_identical(events$name, "web_search")
+  expect_identical(events$metadata[[1L]], list(run_id = "run-1"))
 })
 
 test_that("spans no run claims stay with the lead and are reported", {

@@ -134,7 +134,7 @@ deputy_limit_ending <- function(cut_off = FALSE, finish_reason = "stop") {
 }
 
 test_that("a cut-off answer is a trajectory finding although the run completed", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   for (reason in c("max_tokens", "context_window", "content_filter")) {
@@ -175,7 +175,7 @@ test_that("a cut-off answer is a trajectory finding although the run completed",
 })
 
 test_that("a truncated final turn is reported at the turn and at the answer", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   result <- deputy_result_fixture(
@@ -198,7 +198,7 @@ test_that("a truncated final turn is reported at the turn and at the answer", {
 })
 
 test_that("Deputy interventions produce findings with exact event evidence", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   bundle <- deputy_lifecycle_fixture()
@@ -281,7 +281,7 @@ test_that("Deputy interventions produce findings with exact event evidence", {
 })
 
 test_that("event_error and run_intervention report the same failed event deliberately", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   bundle <- deputy_lifecycle_fixture()
@@ -307,7 +307,7 @@ test_that("event_error and run_intervention report the same failed event deliber
 })
 
 test_that("one compaction is not repeated and a resolved approval is not pending", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   events <- list(
@@ -679,7 +679,7 @@ test_that("an earlier run's wrap-up is kept apart from the latest run's ending",
 })
 
 test_that("reported delegation claims are findings on the child trajectory", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   fixture <- deputy_delegation_fixture()
@@ -731,7 +731,7 @@ test_that("reported delegation claims are findings on the child trajectory", {
 })
 
 test_that("unreported and truncated delegation claims stay qualified", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   child <- function(claims) {
@@ -814,7 +814,7 @@ test_that("the overview names each intervention kind", {
 })
 
 test_that("Ask tools show run endings and can narrow findings to a scan", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   bundle <- as_trajectory_deputy(list(

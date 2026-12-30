@@ -147,7 +147,7 @@
 #'
 #' @examples
 #' if (
-#'   rlang::is_installed("deputy", version = "0.0.0.9007") &&
+#'   rlang::is_installed("deputy", version = "0.0.0.9009") &&
 #'     rlang::is_installed("ellmer", version = "0.5.0")
 #' ) {
 #'   result <- deputy::AgentResult(
@@ -314,10 +314,10 @@ deputy_merge_events <- function(content_events, lifecycle_events) {
 }
 
 deputy_check_installed <- function(call = rlang::caller_env()) {
-  if (!rlang::is_installed("deputy", version = "0.0.0.9007")) {
+  if (!rlang::is_installed("deputy", version = "0.0.0.9009")) {
     scans_abort(
       c(
-        "Package {.pkg deputy} 0.0.0.9007 or later is required.",
+        "Package {.pkg deputy} 0.0.0.9009 or later is required.",
         "i" = "Install it from {.url https://github.com/JamesHWade/deputy}."
       ),
       class = "scans_error_missing_dependency",
