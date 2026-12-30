@@ -1,5 +1,5 @@
 test_that("public dsprrr modules pass the shared adapter contract", {
-  skip_if_not_installed("dsprrr", "0.0.0.9000")
+  skip_if_not_installed("dsprrr", "0.1.0")
   skip_if_not_installed("ellmer", "0.5.0")
 
   expect_adapter_conforms(
@@ -116,7 +116,7 @@ test_that("partial dsprrr rows retain context and report unavailable semantics",
 })
 
 test_that("as_trajectory dispatches public dsprrr modules", {
-  skip_if_not_installed("dsprrr", "0.0.0.9000")
+  skip_if_not_installed("dsprrr", "0.1.0")
   skip_if_not_installed("ellmer", "0.5.0")
 
   program <- dsprrr_module_fixture()
@@ -128,7 +128,7 @@ test_that("as_trajectory dispatches public dsprrr modules", {
 })
 
 test_that("empty dsprrr modules convert quietly without provider calls", {
-  skip_if_not_installed("dsprrr", "0.0.0.9000")
+  skip_if_not_installed("dsprrr", "0.1.0")
 
   program <- dsprrr::module(dsprrr::signature("text -> answer"))
   bundle <- expect_no_message(as_trajectory_dsprrr(program))
@@ -306,7 +306,7 @@ test_that("generic dispatch leaves exported dsprrr data frames explicit", {
 })
 
 test_that("malformed dsprrr modules fail at the adapter boundary", {
-  skip_if_not_installed("dsprrr", "0.0.0.9000")
+  skip_if_not_installed("dsprrr", "0.1.0")
   skip_if_not_installed("ellmer", "0.5.0")
 
   fake_module <- new.env(parent = emptyenv())

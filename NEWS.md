@@ -1,5 +1,6 @@
 # scans 0.0.0.9000
 
+* The deputy and dsprrr adapters now require deputy 0.0.0.9009 and dsprrr 0.1.0. `as_trajectory_otel()` no longer records Deputy's new `time_limit` and `wrap_up_requested` stop reasons as a `RunEndingStopped` ending; like other limit reasons, they leave `ending$class` as `NA`. It also keeps the tool name of Deputy's new `provider_tool_call` events.
 * New `trajectory_exchanges()` and `trajectory_transcripts()` project a `TrajectoryBundle` into flat, scalar tibbles with no list columns for tidy inspection and AI-SQL export.
 * New `batch_scanner()` and `scanner_batch_results()` add an engine-agnostic batch scanner seam with local `eligibility_fn` pre-gating, `origin = "model"` provenance tracking in saved investigations, `char_span` reference validation and blockquote rendering in `scans_app()`, and single-batch execution inside `validate_scanner()`.
 * New Quail AI-SQL integration (`quail_backend()`, `quail_tables()`, `quail_query()`, `quail_scanner()`, `triage_trajectories()`, and `scans_budget()`) adds explicit remote GPU query execution, pre-flight `dry_run` token budgeting, multi-scanner SQL fusion, single-pass `AI.SCORE` triage, `AI.EXTRACT_SPAN` evidence grounding, worked domain scanner examples in `inst/examples/quail-domain-scanners.R`, and a Modal H100 deployment template in `deploy/quail-modal/`.
@@ -45,7 +46,7 @@
 * `as_trajectory_otel()` keeps commons agents' turn and provenance spans. Each exchange becomes a timestamped `commons:provenance` event with full citation decisions, in the same form as `as_trajectory_commons()`; turns get commons round indices; conflicting records leave an exchange unclassified with a loss; and the commons Connect user is kept in `metadata$otel$user`. These spans never count against `max_spans` or change resource measures (#69).
 * Invalid `from`/`to` bounds now raise `scans_error_otel_window`; Connect readers also keep `scans_error_connect_window` (#69).
 
-* `as_trajectory_deputy()` now requires deputy 0.0.0.9007. It keeps each run's ending in `metadata$ending` (class, reason, by, limit details, wrap-up, phase, finish reason, cut-off) and sets status from it; a cut-off answer stays `"completed"` with `ending$cut_off = TRUE`. Current lifecycle events (request, compaction, fallback, approval, trusted result, structured attempt, run error) are projected with failed statuses and error messages, and Deputy usage, limits, endings, and conditions are kept as plain data instead of recorded as losses. Support for earlier R6 results is removed (#65).
+* `as_trajectory_deputy()` keeps each run's ending in `metadata$ending` (class, reason, by, limit details, wrap-up, phase, finish reason, cut-off) and sets status from it; a cut-off answer stays `"completed"` with `ending$cut_off = TRUE`. Current lifecycle events (request, compaction, fallback, approval, trusted result, structured attempt, run error) are projected with failed statuses and error messages, and Deputy usage, limits, endings, and conditions are kept as plain data instead of recorded as losses. Support for earlier R6 results is removed (#65).
 * Deputy's `file_checkpoint_error`, `delegation_error`, `batch_error`, `setup_error`, and `setup_failed` stop reasons now map to `"failed"`, and `"abandoned"` maps to `"interrupted"` (#65).
 * `measure_trajectories()` reports Deputy token usage and elapsed time from the run's own usage and duration, so compacted runs are no longer undercounted. Coverage is `unknown` because Deputy counts unreported usage as zero (#65).
 
@@ -57,7 +58,7 @@
 
 * Internal: `scans_app_server()` and the Posit Connect trace reader are split into single-purpose files, and `<<-` super-assignments are replaced with explicit state environments. No user-visible changes. CI now lints with Jarl 0.7.1 (#74, #64).
 
-* The minimum ellmer version is now consistently 0.5.0 across adapter checks and examples, and the deputy and commons adapters require deputy 0.0.0.9007 and commons 0.2.0. One-off UX review screenshots and notes were removed from the repository, and the ellmerverse integration audit was refreshed for those versions (#73).
+* The minimum ellmer version is now consistently 0.5.0 across adapter checks and examples, and the commons adapter requires commons 0.2.0. One-off UX review screenshots and notes were removed from the repository, and the ellmerverse integration audit was refreshed for those versions (#73).
 
 * `as_trajectory_tempest()` now requires Tempest trajectory schema 3, keeping input artifact identities distinct from output publication and historical acceptance decisions without native graph snapshots. Reviews using any other schema, including schemas 1 and 2, must be regenerated.
 

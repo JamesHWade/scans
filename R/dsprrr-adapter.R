@@ -625,14 +625,14 @@ dsprrr_trajectory_id <- function(artifact_id, index) {
 }
 
 dsprrr_version <- function() {
-  if (!rlang::is_installed("dsprrr", version = "0.0.0.9000")) {
+  if (!rlang::is_installed("dsprrr", version = "0.1.0")) {
     return(NA_character_)
   }
   as.character(utils::packageVersion("dsprrr"))
 }
 
 dsprrr_is_module <- function(x) {
-  rlang::is_installed("dsprrr", version = "0.0.0.9000") &&
+  rlang::is_installed("dsprrr", version = "0.1.0") &&
     inherits(x, "Module") &&
     inherits(x, "R6") &&
     is.function(x$get_traces)

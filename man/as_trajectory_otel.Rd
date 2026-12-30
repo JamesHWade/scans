@@ -107,7 +107,7 @@ caller or hook can stop a run with a limit's or failure's own word. The
 trajectory \code{status} then follows the Deputy adapter's mapping from \code{class},
 or from the stop reason when \code{class} is \code{NA}.
 
-Deputy exports nine event types as span events, each with only
+Deputy exports ten event types as span events, each with only
 identifiers and decisions. They become events named as the Deputy adapter
 names the same events, timestamped from the span event:\tabular{lll}{
    Span event \tab Bundle event \tab Notes \cr
@@ -118,6 +118,7 @@ names the same events, timestamped from the span event:\tabular{lll}{
    \code{deputy.hook} \tab \code{deputy:hook} \tab \code{hook}, \code{decision} \cr
    \code{deputy.file_checkpoint} \tab \code{deputy:file_checkpoint} \tab \code{checkpoint_id} \cr
    \code{deputy.delegation} \tab \code{deputy:delegation} \tab \code{delegation_id} \cr
+   \code{deputy.provider_tool_call} \tab \code{deputy:provider_tool_call} \tab \code{name} from \code{tool_name} (\code{web_search} or \code{web_fetch}); no query or URL \cr
    \code{deputy.warning} \tab \code{deputy:warning} \tab \code{code}; no message \cr
    \code{deputy.stop} \tab \code{deputy:stop} \tab  \cr
 }

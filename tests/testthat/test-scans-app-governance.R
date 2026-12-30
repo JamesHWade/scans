@@ -114,7 +114,7 @@ test_that("a token total counts a delegated run a trace records apart", {
 })
 
 test_that("a token total leaves out a run any included ancestor accounts for", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   fixture <- deputy_delegation_fixture()

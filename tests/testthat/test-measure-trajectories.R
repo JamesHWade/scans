@@ -319,7 +319,7 @@ test_that("manual input keeps unknown cache inclusion", {
 
 test_that("dsprrr ellmer turns retain their separate cache component semantics", {
   skip_if_not_installed("ellmer", "0.5.0")
-  skip_if_not_installed("dsprrr", "0.0.0.9000")
+  skip_if_not_installed("dsprrr", "0.1.0")
   bundle <- as_trajectory_dsprrr(dsprrr_trace_fixture())
   input <- resource_row(bundle, "input_tokens")
   expect_equal(input$value, 20)
@@ -328,7 +328,7 @@ test_that("dsprrr ellmer turns retain their separate cache component semantics",
 })
 
 test_that("Deputy run usage covers compacted turns while turn evidence remains", {
-  skip_if_not_installed("deputy", "0.0.0.9007")
+  skip_if_not_installed("deputy", "0.0.0.9009")
   skip_if_not_installed("ellmer", "0.5.0")
 
   # Compaction left one of four model responses in the result's turns.
